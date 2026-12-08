@@ -282,14 +282,13 @@ def test_docker_and_kubernetes_remain_collaborative_exposure():
     assert result["skill_summary"]["coverage_percentage"] == 100
     assert result["skill_summary"]["evidence_strength_percentage"] == 40
 
-def test_scenario_1_aws_cloud_operations_is_strong_apply():
+def test_scenario_1_aws_cloud_operations_is_strong_apply_without_active_certification():
     profile, scoring = _load_ranking_config()
     job = _scenario_job(
         "AWS Cloud Operations Engineer",
-        ["AWS", "EC2", "EKS", "IAM", "S3", "CloudWatch", "SQS", "SNS"],
-        "Production Support, Incident Management, Root Cause Analysis, "
-        "Troubleshooting, Monitoring, Automation, CI/CD, "
-        "Infrastructure as Code.",
+        ["AWS", "EC2", "EKS", "IAM", "CloudWatch"],
+        "Production Support, Incident Investigation, Operational Troubleshooting, "
+        "Log Investigation, Workflow Automation, Process Improvement.",
         4,
         "preferred",
     )
@@ -299,6 +298,7 @@ def test_scenario_1_aws_cloud_operations_is_strong_apply():
     assert result["eligibility"]["status"] == "ELIGIBLE"
     assert result["recommendation"] == "STRONG APPLY"
     assert result["skill_summary"]["coverage_percentage"] == 100
+    assert result["breakdown"]["certification"] == 0
     assert result["score"] >= 80
 
 
@@ -322,7 +322,7 @@ def test_scenario_2_junior_devops_is_apply_with_full_coverage():
     assert result["skill_summary"]["evidence_strength_percentage"] < 100
 
 
-def test_scenario_3_kubernetes_docker_engineer_gets_related_role_credit():
+def test_scenario_3_low_evidence_related_container_role_is_skipped():
     profile, scoring = _load_ranking_config()
     job = _scenario_job(
         "Kubernetes Docker Engineer",
@@ -335,8 +335,8 @@ def test_scenario_3_kubernetes_docker_engineer_gets_related_role_credit():
 
     assert result["eligibility"]["status"] == "ELIGIBLE"
     assert result["breakdown"]["role"] == scoring["role_match"]["related_role"]
-    assert result["recommendation"] == "CONSIDER"
-    assert result["score"] > 45
+    assert result["recommendation"] == "SKIP"
+    assert result["score"] < 45
 
 
 def test_scenario_4_senior_devops_eight_years_remains_rejected():
