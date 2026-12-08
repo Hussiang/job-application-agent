@@ -137,8 +137,8 @@ job_preferences:
     - Golang
 
 resume_versions:
-  conservative: Candescent Cloud Operations
-  aggressive: DevOps-focused
+  conservative: V3
+  aggressive: V2
 
 job_discovery:
   locations:
