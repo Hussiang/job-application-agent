@@ -2,7 +2,6 @@ from src.jobs.job import Job
 from src.jobs.job_parser import parse_job_description
 from src.jobs.job_ranker import (
     calculate_experience_score,
-    calculate_missing_skills,
     calculate_penalty,
     check_job_eligibility,
     calculate_role_score,
