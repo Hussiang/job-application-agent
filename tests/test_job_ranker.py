@@ -357,6 +357,28 @@ def test_scenario_4_senior_devops_eight_years_remains_rejected():
     assert result["application_priority"] == "SKIP"
 
 
+def test_missing_skills_uses_evidence_tiers_as_authoritative():
+    profile = {
+        "skills": {"cloud": ["AWS", "S3", "CloudWatch"]},
+        "skill_evidence": {
+            "professional": ["AWS"],
+            "personal_project": ["CloudWatch"],
+        },
+    }
+
+    assert calculate_missing_skills(
+        ["AWS", "S3", "CloudWatch"],
+        profile,
+    ) == ["S3"]
+
+
+def test_missing_skills_preserves_legacy_profile_without_evidence_tiers():
+    profile = {"skills": {"cloud": ["AWS", "EC2"]}}
+
+    assert calculate_missing_skills(["AWS", "EC2"], profile) == []
+    assert calculate_missing_skills(["AWS", "S3"], profile) == ["S3"]
+
+
 def test_skill_summary_reports_coverage_separately_from_evidence_strength():
     summary = calculate_skill_summary(
         ["AWS", "Docker", "Kubernetes"],
