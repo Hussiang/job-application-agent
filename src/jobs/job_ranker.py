@@ -254,14 +254,19 @@ def calculate_certification_score(
 
 
 def calculate_missing_skills(job_skills, profile):
-    candidate_skills = {
-        normalize_skill(skill)
-        for skills in profile.get("skills", {}).values()
-        for skill in skills
-        if normalize_skill(skill)
-    }
-    # Evidence tiers are authoritative when present, including project-only skills.
-    candidate_skills.update(_candidate_skill_evidence(profile).keys())
+    evidence = profile.get("skill_evidence")
+
+    if evidence:
+        # When evidence tiers exist, only explicitly evidenced skills count as covered.
+        candidate_skills = set(_candidate_skill_evidence(profile))
+    else:
+        # Backward compatibility for legacy profiles without evidence tiers.
+        candidate_skills = {
+            normalize_skill(skill)
+            for skills in profile.get("skills", {}).values()
+            for skill in skills
+            if normalize_skill(skill)
+        }
 
     missing_skills = []
     seen = set()

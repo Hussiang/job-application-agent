@@ -148,53 +148,51 @@ These rules are configurable in `config/profile.yaml`.
 
 Jobs are scored against the candidate profile and scoring configuration.
 
-The profile includes skills and experience relevant to:
+The candidate profile separates skills by evidence strength so the ranker does not treat every listed technology as professional production experience.
 
-- AWS
-- EC2
-- EKS
-- ECR
-- IAM
-- VPC
-- S3
-- RDS
-- ALB
-- Route 53
-- CloudWatch
-- SNS
-- Secrets Manager
-- Docker
-- Kubernetes
-- Helm
-- Terraform
-- AWS CloudFormation
-- Jenkins
-- Git
-- Prometheus
-- Grafana
-- Linux
-- Ubuntu
-- Amazon Linux 2023
+**Professional evidence**
+
+- AWS, EC2, IAM and CloudWatch operational activities
+- Linux troubleshooting
+- SQL-assisted operational analysis
+
+**Personal project evidence**
+
 - Python
-- Bash
-- PostgreSQL
+- Git and GitHub Actions
+- Pytest
+- YAML configuration
 
-The candidate profile also includes production-oriented experience keywords such as:
+**Guided or collaborative project exposure**
+
+- Amazon EKS and ECR
+- Kubernetes and Docker
+- VPC and AWS Load Balancer
+- Terraform fundamentals
+- Jenkins concepts
+- Prometheus and Grafana exposure
+
+The profile also retains a broader searchable skills vocabulary for role matching, while evidence multipliers reduce the contribution of project-based and collaborative exposure.
+
+Production-oriented experience keywords are limited to documented work such as:
 
 - Production Operations
 - Production Support
-- Incident Management
-- Incident Troubleshooting
-- Root Cause Analysis
-- Deployment Support
-- Release Management
-- Change Management
-- CI/CD
-- Infrastructure as Code
-- Cloud Automation
-- Monitoring
-- Observability
-- Kubernetes Operations
+- Incident Investigation
+- Operational Troubleshooting
+- Workflow Automation
+- Process Improvement
+- Log Investigation
+- System Resource Utilization
+- Ticket Management
+- AWS Operational Support
+- Linux Troubleshooting
+- SQL Data Analysis
+- Operational Reporting
+- Cross-functional Coordination
+
+Expired certifications are stored as history and are not counted as active credentials by the ranking engine.
+
 
 ### 4. Recommendations
 
