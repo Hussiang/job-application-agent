@@ -1,8 +1,9 @@
-
 import copy
 from datetime import datetime, timedelta, timezone
+
 from src.discovery.job_relevance_filter import JobRelevanceFilter
 from src.jobs.job_parser import parse_job_description
+from src.jobs.job_lifecycle_service import JobLifecycleService
 
 
 class JobDiscoveryService:
@@ -31,30 +32,15 @@ class JobDiscoveryService:
 
         self.max_posting_age_days = max_posting_age_days
 
+        stale_after_days = discovery_config.get("stale_after_days", 30)
+        self.lifecycle_service = JobLifecycleService(stale_after_days)
+
         skills_by_category = profile.get("skills", {})
         self.known_skills = [
             skill
             for category_skills in skills_by_category.values()
             for skill in category_skills
         ]
-    @staticmethod
-    def _parse_posted_date(posted_date):
-        """Parse a posting date into a timezone-aware datetime."""
-        if not posted_date:
-            return None
-
-        try:
-            parsed = datetime.fromisoformat(
-                str(posted_date).replace("Z", "+00:00")
-            )
-
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-
-            return parsed.astimezone(timezone.utc)
-
-        except (ValueError, TypeError, OverflowError):
-            return None
 
     def _is_within_posting_window(self, posted_date):
         """
@@ -74,6 +60,7 @@ class JobDiscoveryService:
         )
 
         return parsed_date >= cutoff
+
     def discover_jobs(self, queries, existing_jobs, persist=True):
         # Work on an isolated copy. The caller's list remains untouched
         # until a complete discovery run has been successfully saved.
@@ -90,7 +77,8 @@ class JobDiscoveryService:
         duplicate_count = 0
         updated_count = 0
         expired_count = 0
-        current_time = datetime.now().isoformat()
+
+        current_time = datetime.now(timezone.utc).isoformat()
 
         for query in queries:
             print(f"\nSearching jobs for: {query}")
@@ -173,6 +161,7 @@ class JobDiscoveryService:
                     existing_date = self._parse_posted_date(
                         existing_job.posted_date
                     )
+
                     effective_posted_date = incoming_date or existing_date
 
                     if (
@@ -207,47 +196,67 @@ class JobDiscoveryService:
 
                     updated_count += 1
                     continue
+
                 if not self._is_within_posting_window(job.posted_date):
                     expired_count += 1
-                    print(f"Expired posting rejected: {job.title}")
+                    print(
+                        f"Expired posting ignored: {job.title} - "
+                        f"{job.company}"
+                    )
                     continue
+
                 job.job_id = next_job_id
+                job.discovered_at = current_time
                 job.first_seen = current_time
                 job.last_seen = current_time
                 job.active = True
+                job.is_active = True
 
-                next_job_id += 1
                 staged_jobs.append(job)
                 new_jobs.append(job)
 
-                print(f"New job discovered: {job.title} - {job.company}")
+                next_job_id += 1
+
+                print(f"New job: {job.title} - {job.company}")
 
         complete = (
-            not failed_queries
+            len(failed_queries) == 0
             and successful_queries == len(queries)
         )
 
-        # Commit only after every query succeeds and persistence succeeds.
-        if (
-            persist
-            and complete
-            and (new_jobs or changed_jobs or updated_count)
-        ):
+        stale_jobs = []
+
+        # Stale detection is allowed only after a complete, successful
+        # discovery run. Never deactivate records on partial discovery.
+        if persist and complete and queries:
+            stale_jobs = self.lifecycle_service.mark_stale_jobs(
+                staged_jobs
+            )
+
+        has_changes = bool(
+            new_jobs
+            or changed_jobs
+            or updated_count
+            or stale_jobs
+        )
+
+        # Persist staged records only after every query succeeds.
+        if persist and complete and has_changes:
             self.job_repository.save_jobs(staged_jobs)
 
-            # Preserve the original list object for callers holding a reference.
+            # Update the caller's collection only after persistence succeeds.
             existing_jobs[:] = staged_jobs
 
-        print("\n========== DISCOVERY SUMMARY ==========")
-        print(f"Search queries: {len(queries)}")
-        print(f"Successful queries: {successful_queries}")
-        print(f"Failed queries: {len(failed_queries)}")
-        print(f"Jobs returned: {total_jobs_found}")
-        print(f"New jobs added: {len(new_jobs)}")
-        print(f"Changed jobs: {len(changed_jobs)}")
-        print(f"Duplicates updated: {duplicate_count}")
+        print("\nDiscovery Summary")
+        print(f"Queries completed: {successful_queries}/{len(queries)}")
+        print(f"Jobs found: {total_jobs_found}")
+        print(f"New jobs: {len(new_jobs)}")
+        print(f"Duplicates found: {duplicate_count}")
+        print(f"Duplicates updated: {updated_count}")
         print(f"Rejected: {rejected_count}")
         print(f"Expired postings ignored: {expired_count}")
+        print(f"Stale jobs deactivated: {len(stale_jobs)}")
+
         return {
             "new_jobs": new_jobs,
             "changed_jobs": changed_jobs,
@@ -257,6 +266,8 @@ class JobDiscoveryService:
             "failed_queries": failed_queries,
             "jobs_returned": total_jobs_found,
             "expired_count": expired_count,
+            "stale_jobs": stale_jobs,
+            "stale_count": len(stale_jobs),
         }
 
     def _update_existing_job(
@@ -287,12 +298,14 @@ class JobDiscoveryService:
 
             if new_value is None or new_value == "":
                 continue
+
             # Never replace a valid stored posting date with invalid data.
             if (
                 field_name == "posted_date"
                 and self._parse_posted_date(new_value) is None
             ):
                 continue
+
             if isinstance(new_value, list) and not new_value:
                 continue
 
@@ -303,10 +316,30 @@ class JobDiscoveryService:
                 setattr(existing_job, field_name, new_value)
                 fields_changed = True
 
-        existing_job.last_seen = current_time
-
+        # Handle lifecycle transitions once, outside the field-update loop.
         if not existing_job.active:
-            existing_job.active = True
+            self.lifecycle_service.reactivate_job(existing_job)
             fields_changed = True
+        else:
+            existing_job.last_seen = current_time
 
         return fields_changed
+
+    @staticmethod
+    def _parse_posted_date(posted_date):
+        """Parse a posting date into a timezone-aware datetime."""
+        if not posted_date:
+            return None
+
+        try:
+            parsed = datetime.fromisoformat(
+                str(posted_date).replace("Z", "+00:00")
+            )
+
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+
+            return parsed.astimezone(timezone.utc)
+
+        except (ValueError, TypeError, OverflowError):
+            return None

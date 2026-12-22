@@ -1,31 +1,41 @@
 # Job Application Agent
 
-An automated Python-based job discovery and application tracking system that finds relevant DevOps, Cloud, Linux, Platform, and Application Support opportunities, evaluates them against a candidate profile, tracks job freshness, sends Telegram notifications, generates daily digests, and manages application progress.
+An automated Python-based job discovery, ranking and application tracking system for Cloud, DevOps, Linux, Platform and Application Support opportunities.
 
-## Project Overview
+The system discovers jobs through the Adzuna API, evaluates them against a configurable candidate profile, filters outdated postings, detects duplicates, ranks opportunities using evidence-based scoring, sends Telegram notifications and tracks application progress.
+
+---
+
+## 1. Project Overview
 
 The Job Application Agent automates repetitive parts of a technical job search.
 
 The system is designed to:
 
-- discover jobs from the Adzuna API
-- search across multiple target roles and locations
-- filter irrelevant roles using configurable profile rules
-- detect duplicate job listings
-- track when jobs were first and last seen
-- mark stale jobs inactive
-- reactivate jobs that appear again
-- score and rank jobs against a candidate profile
-- send qualifying job alerts through Telegram
-- generate a daily Telegram job digest
-- track applications and interview progress
-- search and filter stored jobs
-- run automated tests with pytest
-- run scheduled discovery using GitHub Actions
+- Discover jobs through the Adzuna API.
+- Search across multiple target roles and locations.
+- Generate prioritized search queries with configurable limits.
+- Filter irrelevant opportunities using candidate profile rules.
+- Detect duplicate job listings.
+- Filter postings using configurable maximum posting age.
+- Track when jobs were first and last seen.
+- Protect valid stored job information from malformed source data.
+- Rank jobs using configurable scoring rules and skill evidence.
+- Send qualifying job alerts through Telegram.
+- Generate daily Telegram job digests.
+- Track applications and interview progress.
+- Search and filter stored opportunities.
+- Run automated tests using pytest.
+- Execute scheduled discovery through GitHub Actions.
 
-## Main Architecture
+The project is designed as a personal automation and learning project, with an emphasis on reliable discovery, transparent ranking and maintainable Python code.
+
+---
+
+## 2. Main Architecture
 
 ```text
+
                          +------------------+
                          |    Adzuna API    |
                          +--------+---------+
@@ -38,13 +48,19 @@ The system is designed to:
                                  |
                                  v
                      +------------------------+
-                     |    Relevance Filter    |
+                     | Relevance + Freshness  |
+                     |       Filtering        |
                      +-----------+------------+
                                  |
                                  v
                      +------------------------+
                      | Duplicate Detection    |
-                     | + Lifecycle Management |
+                     | + Job Lifecycle        |
+                     +-----------+------------+
+                                 |
+                                 v
+                     +------------------------+
+                     |   Persist jobs.json    |
                      +-----------+------------+
                                  |
                                  v
@@ -55,66 +71,97 @@ The system is designed to:
                     +------------+------------+
                     |                         |
                     v                         v
-          +------------------+      +--------------------+
-          |   jobs.json      |      | Telegram Alerts    |
-          +--------+---------+      +--------------------+
-                   |
-                   v
-          +----------------------+
-          | Application Tracker  |
-          +----------+-----------+
-                     |
-                     v
-          +----------------------+
-          | Application Dashboard|
-          +----------------------+
+             +-------------+          +----------------+
+             | Job Results |          | Telegram Alerts|
+             +-------------+          +----------------+
+                    |
+                    v
+             +----------------------+
+             | Application Tracker  |
+             +----------------------+
 
-                  GitHub Actions
-                        |
-                        v
-               Scheduled Discovery
+                     GitHub Actions
+                           |
+                           v
+                  Scheduled Discovery
 ```
 
-## Key Features
+---
 
-### 1. Live Job Discovery
+## 3. Key Features
 
-The system uses the Adzuna API to discover jobs using combinations of target roles and locations.
+### 3.1 Live Job Discovery
 
-Current configured locations:
+The system uses the Adzuna API to discover opportunities based on configurable target roles, locations and search keywords.
+
+**Configured locations**
 
 - Hyderabad
 - Bengaluru
 - Remote
 
-Current high-priority roles:
+**High-priority target roles**
 
-- Junior DevOps Engineer
-- Associate DevOps Engineer
-- DevOps Engineer
-- Cloud Engineer
+- Associate Cloud Engineer
 - Cloud Operations Engineer
 - Cloud Support Engineer
+- Associate DevOps Engineer
+- Junior DevOps Engineer
 - Application Support Engineer
-- Platform Engineer
+
+**Medium-priority target roles**
+
+- DevOps Engineer
+- Cloud Engineer
+- Linux Support Engineer
 - Linux Engineer
-
-Current medium-priority roles:
-
-- Site Reliability Engineer
+- Associate Site Reliability Engineer
 - Systems Engineer
-- Infrastructure Engineer
-- Cloud Infrastructure Engineer
+- Junior Platform Engineer
 
-The query builder generates role/location search combinations from `config/profile.yaml`.
+The query builder generates individual role/location and keyword/location combinations from `config/profile.yaml`.
 
-### 2. Relevance Filtering
+Discovery settings include:
+
+- `results_per_search`
+- `pages_per_search`
+- `max_posting_age_days`
+- `max_queries`
+- `locations`
+- `search_keywords`
+
+Search queries are deduplicated case-insensitively, and high-priority roles are considered before medium-priority roles.
+
+Keyword searches rotate across configured locations to improve coverage within the query budget.
+
+### 3.2 Adzuna Pagination and Retry Handling
+
+The Adzuna integration supports configurable pagination.
+
+The source:
+
+- Requests job results sorted by posting date.
+- Applies the configured maximum posting age.
+- Requests additional pages when the previous page is full.
+- Stops pagination when a page contains fewer results than the configured page size.
+- Tracks raw result counts independently of successfully normalized job records.
+- Retries temporary HTTP failures, including HTTP 429 and 5xx responses.
+- Uses `Retry-After` when a valid numeric value is supplied.
+- Handles request exceptions and invalid API responses.
+
+**Partial-result protection**
+
+If a later page fails, the search returns a failed result instead of silently treating earlier pages as a complete successful search.
+
+This prevents incomplete search results from being persisted as a successful discovery run.
+
+### 3.3 Relevance Filtering
 
 Jobs are filtered before ranking.
 
-The filter evaluates job titles against required and excluded keywords.
+The relevance filter evaluates job titles against required and excluded keywords.
 
-Typical excluded signals include:
+Typical excluded seniority signals include:
 
 - Senior
 - Sr
@@ -129,7 +176,7 @@ Typical excluded signals include:
 - Head
 - Staff
 
-Additional title exclusions include examples such as:
+Additional title exclusions include:
 
 - Data Platform
 - AI Platform
@@ -144,37 +191,63 @@ Additional title exclusions include examples such as:
 
 These rules are configurable in `config/profile.yaml`.
 
-### 3. Job Ranking
+### 3.4 Evidence-Based Job Ranking
 
 Jobs are scored against the candidate profile and scoring configuration.
 
-The candidate profile separates skills by evidence strength so the ranker does not treat every listed technology as professional production experience.
+The ranking engine distinguishes between possessing a skill, having project exposure and having professional experience with that skill.
+
+This prevents every technology listed in the candidate profile from receiving the same scoring weight.
 
 **Professional evidence**
 
-- AWS, EC2, IAM and CloudWatch operational activities
-- Linux troubleshooting
-- SQL-assisted operational analysis
+- AWS operational activities
+- EC2
+- IAM
+- CloudWatch
+- SQL
+- JavaScript
+- Microsoft Excel
+- Amazon QuickSight
+- Tampermonkey
+- Browser automation
 
 **Personal project evidence**
 
 - Python
-- Git and GitHub Actions
+- Git
+- GitHub Actions
 - Pytest
-- YAML configuration
+- YAML
+- JSON
+- Docker
 
 **Guided or collaborative project exposure**
 
-- Amazon EKS and ECR
-- Kubernetes and Docker
-- VPC and AWS Load Balancer
-- Terraform fundamentals
-- Jenkins concepts
-- Prometheus and Grafana exposure
+- Amazon EKS
+- Amazon ECR
+- Kubernetes
+- Linux
+- Ubuntu
+- Amazon Linux
+- Terraform
+- VPC
+- S3
+- Bash
 
-The profile also retains a broader searchable skills vocabulary for role matching, while evidence multipliers reduce the contribution of project-based and collaborative exposure.
+The ranking engine uses configurable evidence multipliers:
 
-Production-oriented experience keywords are limited to documented work such as:
+| Evidence category | Multiplier |
+|---|---:|
+| Professional | 1.00 |
+| Personal project | 0.65 |
+| Collaborative exposure | 0.40 |
+
+The candidate profile also contains a broader searchable skills vocabulary. A skill being searchable does not automatically mean it receives professional evidence credit.
+
+**Experience matching**
+
+Production-oriented experience keywords represent documented activities such as:
 
 - Production Operations
 - Production Support
@@ -182,47 +255,116 @@ Production-oriented experience keywords are limited to documented work such as:
 - Operational Troubleshooting
 - Workflow Automation
 - Process Improvement
-- Log Investigation
-- System Resource Utilization
-- Ticket Management
-- AWS Operational Support
-- Linux Troubleshooting
 - SQL Data Analysis
+- Data Validation
+- Log Investigation
+- AWS Operational Support
+- Application Troubleshooting
+- Ticket Management
 - Operational Reporting
 - Cross-functional Coordination
+- Root Cause Investigation
 
-Expired certifications are stored as history and are not counted as active credentials by the ranking engine.
+**Alias-based matching**
 
+The scoring configuration supports configurable aliases for job titles and responsibilities.
 
-### 4. Recommendations
+Examples include:
 
-Jobs are classified into recommendation categories such as:
+- Incident management -> Incident Investigation
+- Root cause analysis -> Root Cause Investigation
+- Troubleshooting -> Operational Troubleshooting
+- Automation -> Workflow Automation
+
+Duplicate responsibility matches are prevented from artificially increasing scores.
+
+**Certification handling**
+
+Expired certifications are retained in certification history and are not counted as active credentials during ranking.
+
+### 3.5 Recommendations
+
+Jobs are classified into recommendation categories based on their overall score and eligibility.
 
 - STRONG APPLY
 - APPLY
 - CONSIDER
 - SKIP
 
-The scoring configuration is maintained separately in `config/scoring.yaml`.
+The scoring configuration is maintained separately in:
 
-### 5. Duplicate Detection
+```text
+config/scoring.yaml
+```
+
+The scoring engine evaluates relevant dimensions such as:
+
+- Role match
+- Skill match
+- Evidence strength
+- Experience match
+- Certification match
+- Responsibility match
+- Configured bonus and penalty rules
+
+Eligibility checks can exclude opportunities that do not meet configured seniority or experience requirements.
+
+### 3.6 Duplicate Detection
 
 The system prevents repeated storage of the same job across overlapping searches.
 
 Duplicate detection uses:
 
-1. normalized job URL when available
-2. normalized job title + company combination
+1. Normalized job URL when available.
+2. Normalized job title and company combination.
 
-This is especially important because multiple role/location queries can return the same listing.
+This is important because multiple role and location queries can return the same listing.
 
-### 6. Job Freshness and Lifecycle
+When a duplicate is found, the system evaluates whether the existing record needs updating.
 
-Each job tracks:
+Meaningful changes can include:
 
+- Job title
+- Company
+- Location
+- Skills
+- Responsibilities
+- Experience requirements
+- Certification requirements
+
+The system avoids unnecessary updates and repeated notifications for unchanged opportunities.
+
+### 3.7 Job Freshness and Lifecycle
+
+The system uses posting dates and discovery timestamps to manage job freshness.
+
+Each job can track:
+
+- `posted_date`
 - `first_seen`
 - `last_seen`
 - `active`
+
+**Posting-age filtering**
+
+The maximum accepted posting age is configured through:
+
+```yaml
+job_discovery:
+  max_posting_age_days: 7
+```
+
+Known-old postings are rejected.
+
+Missing or malformed posting dates are retained because their age cannot be established reliably.
+
+**Existing job protection**
+
+When an incoming duplicate has an invalid posting date, the system does not overwrite a valid stored posting date with invalid information.
+
+When comparing duplicate postings, the discovery service prefers a valid incoming posting date and falls back to the existing stored date when necessary.
+
+**Discovery lifecycle**
 
 When a job is discovered for the first time:
 
@@ -232,43 +374,61 @@ first_seen = current time
 last_seen = current time
 ```
 
-When an existing job is found again:
+When an existing job is discovered again:
 
 ```text
 last_seen = current time
 ```
 
-Jobs that have not been seen within the configured stale period can be marked inactive.
+The system also supports reactivating an inactive job when it appears again.
 
-If an inactive job appears again during discovery, it is reactivated.
+The `stale_after_days` setting controls automatic stale-job deactivation.
 
-This allows the system to retain historical job information instead of deleting old records.
+After all configured discovery queries complete successfully, the service
+checks stored jobs against their `last_seen` timestamps. Jobs not observed
+within the configured stale period are marked inactive.
 
-### 7. Meaningful Change Detection
+Stale-job changes are persisted only after successful discovery completion.
+If a query fails or persistence fails, the original stored job records
+remain unchanged.
+
+An inactive job can be reactivated when it appears again in a valid,
+eligible discovery result.
+
+Job records are retained rather than deleted simply because they are no longer returned by a search.
+Stale status indicates that a listing has not been observed by the
+configured discovery searches within the threshold. It does not confirm
+that the employer has closed the vacancy.
+
+### 3.8 Meaningful Change Detection
 
 Not every source-side change is treated as a meaningful change.
 
 Meaningful fields include:
 
-- title
-- company
-- location
-- skills
-- responsibilities
-- experience requirement
-- certification requirement
+- Title
+- Company
+- Location
+- Skills
+- Responsibilities
+- Experience requirement
+- Certification requirement
 
-Source changes such as redirect URL changes should not automatically trigger another notification.
+Changes such as redirect URL modifications should not automatically trigger another notification.
 
-The discovery service therefore separates:
+The discovery service tracks the following discovery outcomes separately:
 
 ```text
 new jobs
 changed jobs
 unchanged duplicates
+failed queries
+expired postings
 ```
 
-### 8. Telegram Notifications
+This makes discovery results easier to process and monitor.
+
+### 3.9 Telegram Notifications
 
 The system integrates with the Telegram Bot API.
 
@@ -277,14 +437,15 @@ Notification configuration is stored in `config/profile.yaml`.
 Example:
 
 ```yaml
-notifications:
-  telegram:
-    enabled: true
-    minimum_score: 45
-    recommendations:
-      - STRONG APPLY
-      - APPLY
-      - CONSIDER
+job_discovery:
+  notifications:
+    telegram:
+      enabled: true
+      minimum_score: 45
+      recommendations:
+        - STRONG APPLY
+        - APPLY
+        - CONSIDER
 ```
 
 The notification layer uses:
@@ -294,9 +455,15 @@ The notification layer uses:
 - `notification_hash`
 - `telegram_notified`
 
-These mechanisms reduce repeated alerts.
+The configuration reader supports nested Telegram configuration and a legacy configuration fallback.
 
-### 9. Notification Fingerprinting
+Notification settings control:
+
+- Whether Telegram notifications are enabled.
+- The minimum qualifying score.
+- Which recommendation categories are eligible for notification.
+
+### 3.10 Notification Fingerprinting
 
 A notification fingerprint is generated from meaningful job information and recommendation/score data.
 
@@ -312,40 +479,40 @@ Together with:
 telegram_notified
 ```
 
-this prevents the same opportunity from being repeatedly sent to Telegram.
+This helps prevent unchanged opportunities from being repeatedly sent to Telegram.
 
-### 10. Daily Job Digest
+### 3.11 Daily Job Digest
 
 The system generates a daily Telegram digest containing:
 
-- number of qualifying jobs
-- recommendation counts
-- top opportunities
-- application status counts
+- Number of qualifying jobs
+- Recommendation counts
+- Top opportunities
+- Application status counts
 
-The digest is implemented in:
+The digest implementation is located in:
 
 ```text
 src/notifications/daily_digest_service.py
 ```
 
-### 11. Application Tracking
+### 3.12 Application Tracking
 
 Application data is stored separately from discovered job data.
 
 Application information includes:
 
-- job ID
-- title
-- company
-- application status
-- applied date
-- interview date
-- follow-up date
-- notes
-- resume version
-- application URL
-- last updated timestamp
+- Job ID
+- Title
+- Company
+- Application status
+- Applied date
+- Interview date
+- Follow-up date
+- Notes
+- Resume version
+- Application URL
+- Last updated timestamp
 
 Application statuses include:
 
@@ -355,41 +522,41 @@ Application statuses include:
 - REJECTED
 - WITHDRAWN
 
-### 12. Application Dashboard
+### 3.13 Application Dashboard
 
 The dashboard reports:
 
-- total applications
-- applied count
-- interview count
-- offer count
-- rejected count
-- withdrawn count
-- response rate
-- interview rate
-- offer rate
+- Total applications
+- Applied count
+- Interview count
+- Offer count
+- Rejected count
+- Withdrawn count
+- Response rate
+- Interview rate
+- Offer rate
 
-It also displays application details, interview dates, follow-up dates, and notes.
+It also displays application details, interview dates, follow-up dates and notes.
 
-### 13. Search and Filtering
+### 3.14 Search and Filtering
 
 The CLI supports:
 
-- keyword search
-- status filtering
-- active-job filtering
-- minimum-score filtering
-- recommendation filtering
+- Keyword search
+- Status filtering
+- Active-job filtering
+- Minimum-score filtering
+- Recommendation filtering
 
 Keyword search can cover:
 
-- job title
-- company
-- location
-- description
-- skills
+- Job title
+- Company
+- Location
+- Description
+- Skills
 
-Example searches include:
+Example search terms:
 
 ```text
 DevOps
@@ -402,9 +569,11 @@ Docker
 Terraform
 ```
 
-## Application Lifecycle
+---
 
-The application lifecycle is intentionally separated from job discovery lifecycle.
+## 4. Application Lifecycle
+
+The application lifecycle is intentionally separated from the job discovery lifecycle.
 
 Typical application progression:
 
@@ -437,9 +606,11 @@ Application:
 status = INTERVIEW
 ```
 
-A job can therefore remain active in discovery while an application for it is already in interview stage.
+A job can therefore remain active in discovery while an application for it is already in the interview stage.
 
-## Repository Structure
+---
+
+## 5. Repository Structure
 
 ```text
 job-application-agent/
@@ -478,6 +649,11 @@ job-application-agent/
 |   +-- test_job_filters.py
 |   +-- test_job_notifications.py
 |   +-- test_job_repository.py
+|   +-- test_job_discovery_service.py
+|   +-- test_adzuna_source.py
+|   +-- test_job_ranker.py
+|   +-- test_search_query_builder.py
+|   +-- test_run_discovery.py
 |
 +-- Dockerfile
 +-- docker-compose.yml
@@ -487,7 +663,9 @@ job-application-agent/
 +-- README.md
 ```
 
-## Technology Stack
+---
+
+## 6. Technology Stack
 
 ### Programming
 
@@ -506,17 +684,23 @@ job-application-agent/
 - Telegram Bot API
 - GitHub Actions
 
-### DevOps Technologies
+### Development and DevOps Technologies
 
 - Git
 - GitHub
 - Docker
 - Docker Compose
-- Linux / WSL
+- Linux
+- Windows Subsystem for Linux (WSL)
+- GitHub Actions CI
 
-## Configuration
+---
+
+## 7. Configuration
 
 ### Candidate Profile
+
+Configuration file:
 
 ```text
 config/profile.yaml
@@ -524,24 +708,44 @@ config/profile.yaml
 
 Controls:
 
-- candidate details
-- target roles
-- skills
-- experience preferences
-- exclusion rules
-- job locations
-- discovery configuration
+- Candidate details
+- Professional focus
+- Target roles and role priorities
+- Skills and evidence categories
+- Experience preferences
+- Exclusion rules
+- Job locations
+- Search keywords
+- Discovery settings
+- Posting-age filtering
+- Pagination
 - Telegram notification configuration
 
 ### Scoring
+
+Configuration file:
 
 ```text
 config/scoring.yaml
 ```
 
-Controls job scoring behavior.
+Controls:
 
-## Local Setup
+- Role matching
+- Skill matching
+- Evidence multipliers
+- Experience scoring
+- Certification scoring
+- Responsibility scoring
+- Title aliases
+- Responsibility aliases
+- Recommendation thresholds
+
+Separating profile data from scoring rules makes it possible to adjust candidate matching without modifying the core ranking implementation.
+
+---
+
+## 8. Local Setup
 
 ### Prerequisites
 
@@ -564,34 +768,52 @@ git clone https://github.com/Hussiang/job-application-agent.git
 cd job-application-agent
 ```
 
-### Create Virtual Environment
+### Create a Virtual Environment
 
 ```bash
 python3 -m venv .venv
 ```
 
-### Activate Virtual Environment
+### Activate the Virtual Environment
+
+Linux / WSL:
 
 ```bash
 source .venv/bin/activate
 ```
 
+Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
 ### Verify Python
+
+Linux / WSL:
 
 ```bash
 which python3
 python3 --version
 ```
 
+Windows PowerShell:
+
+```powershell
+python --version
+```
+
 ### Install Dependencies
 
 ```bash
-python3 -m pip install --upgrade pip
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 pip install pytest
 ```
 
-## Environment Variables
+---
+
+## 9. Environment Variables
 
 Create a local `.env` file in the project root.
 
@@ -606,25 +828,31 @@ TELEGRAM_CHAT_ID=your_telegram_chat_id
 
 Never commit `.env`.
 
-## Telegram Setup
+The `.env` file should remain excluded through `.gitignore`.
+
+---
+
+## 10. Telegram Setup
 
 1. Open Telegram.
 2. Open BotFather.
 3. Create a bot.
 4. Copy the generated bot token.
-5. Put the token into `.env`.
+5. Add the token to `.env`.
 6. Send a message to the bot.
 7. Retrieve the chat ID.
-8. Put the chat ID into `.env`.
+8. Add the chat ID to `.env`.
 
 Example:
 
 ```text
-TELEGRAM_BOT_TOKEN=...
-TELEGRAM_CHAT_ID=...
+TELEGRAM_BOT_TOKEN=your_telegram_bot_token
+TELEGRAM_CHAT_ID=your_telegram_chat_id
 ```
 
-## Adzuna Setup
+---
+
+## 11. Adzuna Setup
 
 Create an Adzuna developer account and obtain:
 
@@ -635,10 +863,14 @@ ADZUNA_APP_KEY
 
 Place both values in `.env`.
 
-## Run the Interactive Application
+The application reads these credentials when initializing the Adzuna source.
+
+---
+
+## 12. Run the Interactive Application
 
 ```bash
-python3 main.py
+python main.py
 ```
 
 Main menu:
@@ -654,37 +886,99 @@ Main menu:
 8. Exit
 ```
 
-## Run Automated Discovery
+---
 
-The non-interactive runner is:
+## 13. Run Automated Discovery
+
+The non-interactive discovery runner is:
 
 ```bash
-python3 run_discovery.py
+python run_discovery.py
 ```
 
 It is intended for automated execution.
 
-## Run Tests
+The runner:
+
+1. Loads the candidate profile and scoring configuration.
+2. Loads existing job records.
+3. Builds prioritized search queries.
+4. Initializes the Adzuna source.
+5. Executes discovery.
+6. Applies relevance and freshness checks.
+7. Handles duplicates and meaningful changes.
+8. Persists successful discovery results.
+9. Ranks discovered opportunities.
+10. Sends qualifying notifications when enabled.
+11. Generates the daily digest.
+
+### Dry Run
+
+Use:
+
+```bash
+python run_discovery.py --dry-run
+```
+
+Dry-run mode:
+
+- Performs discovery without persisting job changes.
+- Works on an isolated copy of stored job records.
+- Suppresses Telegram notifications.
+- Allows discovery behavior to be tested without changing the stored database.
+
+### Optional Discovery Arguments
+
+```bash
+# Limit discovery to the first five generated queries
+python run_discovery.py --limit 5
+
+# Run discovery without Telegram notifications or the daily digest
+python run_discovery.py --no-telegram
+
+# Combine both options
+python run_discovery.py --limit 5 --no-telegram
+
+---
+
+## 14. Run Tests
 
 Run the complete test suite:
 
 ```bash
-python3 -m pytest tests -v
+python -m pytest -q
 ```
 
-The test suite covers:
+For detailed test output:
 
-- job filtering
-- repository duplicate detection
-- status protection
-- ranking-based status changes
-- Telegram notification behavior
-- duplicate notification prevention
-- notification thresholds
-- meaningful change handling
-- daily digest behavior
+```bash
+python -m pytest tests -v
+```
 
-## Continuous Integration
+The automated test suite covers:
+
+- Job filtering
+- Search query generation
+- Query prioritization and limits
+- Duplicate detection
+- Job freshness validation
+- Malformed posting-date handling
+- Existing job protection
+- Job discovery persistence behavior
+- Adzuna pagination
+- Adzuna retry handling
+- Partial-page failure handling
+- Skill evidence classification
+- Ranking and eligibility
+- Responsibility aliases
+- Telegram configuration
+- Notification behavior
+- Duplicate notification prevention
+- Dry-run behavior
+
+---
+
+## 15. Continuous Integration
 
 The repository contains a Python test workflow:
 
@@ -692,21 +986,23 @@ The repository contains a Python test workflow:
 .github/workflows/test.yml
 ```
 
-It:
+The workflow:
 
-1. checks out the repository
-2. installs Python
-3. installs dependencies
-4. runs pytest
-5. builds the Docker image
-6. validates Docker Compose configuration
+1. Checks out the repository.
+2. Installs the configured Python version.
+3. Installs dependencies.
+4. Runs pytest.
+5. Builds the Docker image.
+6. Validates Docker Compose configuration.
 
-The workflow runs on:
+The workflow is configured to run on:
 
-- pushes to `main`
-- pull requests targeting `main`
+- Pushes to `main`
+- Pull requests targeting `main`
 
-## Automated Job Discovery
+---
+
+## 16. Automated Job Discovery
 
 The repository also contains:
 
@@ -714,22 +1010,24 @@ The repository also contains:
 .github/workflows/job-discovery.yml
 ```
 
-This workflow:
+The scheduled discovery workflow is designed to:
 
-1. checks out the repository
-2. configures Python
-3. installs dependencies
-4. loads API credentials from GitHub repository secrets
-5. runs `run_discovery.py`
-6. updates `data/jobs.json`
-7. commits database changes when required
+1. Check out the repository.
+2. Configure Python.
+3. Install dependencies.
+4. Load API credentials from GitHub repository secrets.
+5. Run `run_discovery.py`.
+6. Update the persistent job database.
+7. Commit database changes when configured and required.
 
-The workflow can be:
+The workflow supports:
 
-- triggered manually
-- triggered on a scheduled basis
+- Manual execution
+- Scheduled execution
 
-## Required GitHub Secrets
+---
+
+## 17. Required GitHub Secrets
 
 Create these repository secrets:
 
@@ -740,7 +1038,7 @@ TELEGRAM_BOT_TOKEN
 TELEGRAM_CHAT_ID
 ```
 
-GitHub path:
+GitHub navigation:
 
 ```text
 Repository
@@ -750,27 +1048,39 @@ Repository
     -> New repository secret
 ```
 
-## Local Development vs GitHub Actions
+Never hardcode credentials in source code or workflow files.
 
-Local WSL is used for:
+---
 
-- coding
-- unit tests
-- syntax checks
+## 18. Local Development vs GitHub Actions
+
+**Local WSL / Windows environment**
+
+Used for:
+
+- Coding
+- Unit tests
+- Syntax checks
 - Git operations
-- local application testing
+- Local application testing
+- Dry-run discovery
 
-GitHub Actions is used for:
+**GitHub Actions**
 
-- scheduled discovery
-- external API access
-- secret injection
+Used for:
+
+- Scheduled discovery
+- External API access
+- Secret injection
 - Telegram delivery
-- updating the persistent job database
+- Automated testing
+- Persistent job database updates when configured
 
-This separation is useful when corporate network restrictions prevent direct outbound connections from the development machine.
+This separation is useful when corporate network restrictions prevent direct outbound API connections from the development machine.
 
-## Docker
+---
+
+## 19. Docker
 
 The repository includes:
 
@@ -782,25 +1092,44 @@ docker-compose.yml
 
 The Docker image is based on:
 
-```text
-python:3.14-slim
+```dockerfile
+FROM python:3.14-slim
 ```
 
-Docker is validated in GitHub Actions.
+Docker is validated through GitHub Actions.
 
 Local Docker execution is optional for development.
 
-## Error Handling
+Docker packages the application and its Python dependencies into a
+container image. Runtime credentials must be supplied separately
+through the environment.
+
+---
+
+## 20. Error Handling
 
 The Adzuna source includes retry behavior for temporary API failures.
 
-For example, temporary HTTP 503 errors are retried before the affected query is skipped.
+Examples include:
 
-A failure for one search should not terminate the entire discovery process.
+- HTTP 429 rate limiting
+- HTTP 500-series server errors
+- Request exceptions
+- Invalid JSON responses
+- Unexpected API response structures
 
-## Troubleshooting
+If pagination fails after an earlier page succeeds, the affected query
+is reported as failed rather than being treated as a complete result.
 
-### Adzuna 503
+A failure for one query should not terminate the entire discovery process.
+
+The discovery service also protects existing job data from incomplete discovery and unsuccessful persistence operations.
+
+---
+
+## 21. Troubleshooting
+
+### Adzuna HTTP 503
 
 Example:
 
@@ -810,7 +1139,7 @@ Example:
 
 This is treated as a temporary upstream error.
 
-The discovery service retries the request and then skips the affected query if necessary.
+The source retries the request and reports a failed query if the retry attempts are exhausted.
 
 ### Local Network Timeout
 
@@ -826,7 +1155,7 @@ Test Telegram:
 curl -I --max-time 10 https://api.telegram.org
 ```
 
-If these requests fail from WSL because of corporate network restrictions, use the GitHub Actions workflow for real external API execution.
+If these requests fail from WSL because of corporate network restrictions, use the GitHub Actions workflow for external API execution.
 
 ### Telegram 404
 
@@ -846,9 +1175,30 @@ If Telegram `getUpdates` returns:
 {"ok": true, "result": []}
 ```
 
-send a message to the bot first and then call `getUpdates` again.
+Send a message to the bot first and then call `getUpdates` again.
 
-## Data Files
+### No Jobs Returned
+
+Check:
+
+- Adzuna credentials
+- Search keywords
+- Target role configuration
+- Configured locations
+- Maximum posting age
+- Query limits
+- API rate limits
+- Search failure messages
+
+A posting-age filter can legitimately reject older opportunities.
+
+A completed search with zero eligible results is different from a failed
+search. Check discovery completion and query failure messages before
+concluding that the API returned no opportunities.
+
+---
+
+## 22. Data Files
 
 Job database:
 
@@ -864,18 +1214,24 @@ data/applications.json
 
 The project currently uses JSON persistence to keep the application simple and portable.
 
-## Engineering Decisions
+Job discovery records and application records are maintained separately.
+
+---
+
+## 23. Engineering Decisions
 
 ### Why JSON?
 
 JSON provides:
 
-- simple persistence
-- human-readable data
-- no database server dependency
-- easy local development
+- Simple persistence
+- Human-readable data
+- No database server dependency
+- Easy local development
+- Straightforward integration with Python
 
-A relational database can be introduced later without redesigning the higher-level discovery and ranking modules.
+A relational database could be introduced later by adapting the persistence
+layer while retaining the higher-level discovery and ranking responsibilities.
 
 ### Why Separate Job and Application State?
 
@@ -895,14 +1251,28 @@ INTERVIEW
 
 Keeping these states separate prevents lifecycle conflicts.
 
+### Why Track Posting Dates?
+
+Posting dates allow the discovery service to reject known-old opportunities.
+
+Stored posting dates also protect existing records when an API response contains missing or malformed date information.
+
 ### Why Track first_seen and last_seen?
 
-This allows the agent to distinguish:
+These timestamps help distinguish:
 
-- newly discovered jobs
-- recurring jobs
-- stale jobs
-- reactivated jobs
+- Newly discovered jobs
+- Previously discovered jobs
+- Recurring opportunities
+- Jobs that have appeared again after being inactive
+
+### Why Use Evidence Multipliers?
+
+A candidate may have experience with a technology in different contexts.
+
+Professional experience, personal projects and collaborative exposure should not automatically receive identical ranking credit.
+
+Evidence multipliers make the scoring model more transparent and reduce unsupported professional-experience claims.
 
 ### Why Use a Notification Hash?
 
@@ -912,15 +1282,18 @@ A meaningful-content fingerprint reduces duplicate Telegram notifications.
 
 ### Why GitHub Actions?
 
-The scheduled agent requires:
+Scheduled discovery requires:
 
-- external network access
+- External network access
 - API credentials
 - Telegram credentials
+- A repeatable execution environment
 
 GitHub Actions provides a controlled execution environment with repository secrets and scheduled workflows.
 
-## Security Considerations
+---
+
+## 24. Security Considerations
 
 Never commit:
 
@@ -928,55 +1301,80 @@ Never commit:
 .env
 API keys
 Telegram bot tokens
-private credentials
+Private credentials
 ```
 
 Credentials should be provided through:
 
-- local `.env` for development
+- Local `.env` for development
 - GitHub repository secrets for automated execution
 
-## Future Improvements
+The repository should never contain real API credentials or Telegram tokens.
 
-Potential future enhancements include:
+Never print credentials or expose them in logs, screenshots, issue reports,
+or diagnostic output.
 
-- more job sources
+---
+
+## 25. Future Improvements
+
+Potential enhancements include:
+
+- Additional job sources
 - LinkedIn integration where permitted
-- additional job boards
-- relational database persistence
-- semantic resume-to-job matching
-- AI-assisted job description analysis
-- automated follow-up reminders
-- email notifications
-- web dashboard
-- richer application analytics
-- job expiration detection
-- improved rate-limit management
-- containerized deployment
+- Additional job-board integrations
+- Relational database persistence
+- Semantic resume-to-job matching
+- AI-assisted job-description analysis
+- Automated follow-up reminders
+- Email notifications
+- Web-based application dashboard
+- Richer application analytics
+- Improved API rate-limit management
+- More detailed monitoring and observability
+- Containerized deployment improvements
 
-## Project Status
+These are potential future enhancements, not claims about completed functionality.
+
+---
+
+## 26. Project Status
 
 Current implementation includes:
 
-- live Adzuna discovery
-- configurable role/location searches
-- relevance filtering
-- duplicate detection
-- freshness tracking
-- stale-job lifecycle
-- job reactivation
-- job ranking
-- configurable Telegram notifications
-- Telegram deduplication
-- daily Telegram digest
-- application tracking
-- application dashboard
-- search/filter functionality
-- automated tests
+- Live Adzuna job discovery
+- Configurable role and location searches
+- Prioritized search query generation
+- Query deduplication and query limits
+- Configurable Adzuna pagination
+- Posting-date sorting and freshness filtering
+- API retry handling
+- Relevance filtering
+- Duplicate detection
+- Existing job data protection
+- Job discovery lifecycle tracking
+- Job reactivation support
+- Evidence-based job ranking
+- Configurable title and responsibility aliases
+- Certification-aware ranking with expired certification handling
+- Configurable Telegram notifications
+- Notification deduplication
+- Daily Telegram digest
+- Application tracking
+- CLI-based application dashboard
+- Search and filtering
+- Dry-run execution
+- Automated tests
 - GitHub Actions CI
-- scheduled job discovery
+- Scheduled discovery workflow
 - Docker configuration
+
+The project is an evolving personal automation and engineering learning project.
+
+---
 
 ## License
 
 This project is intended as a personal automation and learning project.
+
+\ No newline at end of file
