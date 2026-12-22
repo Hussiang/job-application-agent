@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime, timedelta, timezone
 from src.discovery.job_discovery_service import JobDiscoveryService
 from src.jobs.job import Job
 
@@ -572,3 +573,555 @@ def test_discovery_does_not_mutate_source_job():
 
     assert result["complete"] is True
     assert discovered.to_dict() == original_state
+
+def test_old_posting_is_rejected():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=10)
+    ).isoformat()
+
+    job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Old Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=old_date,
+        source="Adzuna",
+    )
+
+    class FakeSource:
+        def search(self, query):
+            return [job]
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 1
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            raise AssertionError("Expired job must not be saved")
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    service = JobDiscoveryService(
+        FakeSource(), FakeRepository(), profile
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [])
+
+    assert result["complete"] is True
+    assert result["new_jobs"] == []
+    assert result["expired_count"] == 1
+
+
+def test_recent_posting_is_accepted():
+    recent_date = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+
+    job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Recent Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=recent_date,
+        source="Adzuna",
+    )
+
+    class FakeSource:
+        def search(self, query):
+            return [job]
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 1
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            pass
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    service = JobDiscoveryService(
+        FakeSource(), FakeRepository(), profile
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [])
+
+    assert len(result["new_jobs"]) == 1
+    assert result["expired_count"] == 0
+
+
+def test_missing_posting_date_is_not_rejected():
+    service = JobDiscoveryService(None, None, {
+        "job_discovery": {"max_posting_age_days": 7}
+    })
+
+    assert service._is_within_posting_window(None) is True
+
+
+def test_malformed_posting_date_is_not_rejected():
+    service = JobDiscoveryService(None, None, {
+        "job_discovery": {"max_posting_age_days": 7}
+    })
+
+    assert service._is_within_posting_window(
+        "not-a-valid-date"
+    ) is True
+
+
+def test_old_duplicate_is_not_reactivated():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+
+    existing_job = Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=old_date,
+        source="Adzuna",
+        active=False,
+    )
+
+    incoming_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Updated AWS and Linux role",
+        posted_date=old_date,
+        source="Adzuna",
+    )
+
+    class FakeSource:
+        def search(self, query):
+            return [incoming_job]
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 2
+
+        def find_duplicate(self, job, existing_jobs):
+            return existing_jobs[0]
+
+        def save_jobs(self, jobs):
+            pass
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    service = JobDiscoveryService(
+        FakeSource(), FakeRepository(), profile
+    )
+
+    original_state = existing_job.to_dict()
+
+    result = service.discover_jobs(
+        ["DevOps Hyderabad"], [existing_job]
+    )
+
+    assert result["expired_count"] == 1
+    assert result["changed_jobs"] == []
+    assert existing_job.to_dict() == original_state
+
+def _create_date_test_service(incoming_job, existing_job):
+    class FakeSource:
+        def search(self, query):
+            return [incoming_job]
+
+    class FakeRepository:
+        def __init__(self):
+            self.saved_jobs = None
+
+        def get_next_job_id(self):
+            return 2
+
+        def find_duplicate(self, job, existing_jobs):
+            return existing_jobs[0]
+
+        def save_jobs(self, jobs):
+            self.saved_jobs = jobs
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    repository = FakeRepository()
+    service = JobDiscoveryService(FakeSource(), repository, profile)
+
+    return service, repository
+
+
+def _create_duplicate_job(posted_date):
+    return Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=posted_date,
+        source="Adzuna",
+        active=False,
+    )
+
+
+def test_fresh_incoming_date_takes_precedence_over_old_stored_date():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+    fresh_date = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(old_date)
+    incoming_job = _create_duplicate_job(fresh_date)
+    incoming_job.job_id = 0
+    incoming_job.description = "Updated AWS and Linux role"
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 0
+    assert len(result["changed_jobs"]) == 1
+    updated_job = result["changed_jobs"][0]
+    assert updated_job.posted_date == fresh_date
+    assert updated_job.active is True
+    assert repository.saved_jobs[0].posted_date == fresh_date
+
+def test_malformed_incoming_date_falls_back_to_old_stored_date():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(old_date)
+    incoming_job = _create_duplicate_job("not-a-valid-date")
+    incoming_job.job_id = 0
+
+    original_state = existing_job.to_dict()
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 1
+    assert result["changed_jobs"] == []
+    assert existing_job.to_dict() == original_state
+    assert repository.saved_jobs is None
+
+
+def test_missing_incoming_date_falls_back_to_old_stored_date():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(old_date)
+    incoming_job = _create_duplicate_job(None)
+    incoming_job.job_id = 0
+
+    original_state = existing_job.to_dict()
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 1
+    assert result["changed_jobs"] == []
+    assert existing_job.to_dict() == original_state
+    assert repository.saved_jobs is None
+
+
+def test_malformed_incoming_date_does_not_overwrite_recent_stored_date():
+    recent_date = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(recent_date)
+    incoming_job = _create_duplicate_job("not-a-valid-date")
+    incoming_job.job_id = 0
+    incoming_job.description = "Updated AWS and Linux role"
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 0
+    assert len(result["changed_jobs"]) == 1
+
+    updated_job = result["changed_jobs"][0]
+
+    assert updated_job.posted_date == recent_date
+    assert updated_job.active is True
+    assert repository.saved_jobs[0].posted_date == recent_date
+
+    # The caller's original object must remain untouched.
+    assert existing_job.posted_date == recent_date
+    assert existing_job.active is False
+
+def _make_stale_test_job(days_old=45):
+    old_timestamp = (
+        datetime.now(timezone.utc) - timedelta(days=days_old)
+    ).isoformat()
+
+    return Job(
+        job_id=100,
+        title="Cloud Engineer",
+        company="Historical Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        last_seen=old_timestamp,
+        active=True,
+        is_active=True,
+    )
+
+
+def _make_empty_discovery_service(repository, source=None):
+    class EmptySource:
+        def search(self, query):
+            return []
+
+    profile = {
+        "job_discovery": {
+            "max_posting_age_days": 7,
+            "stale_after_days": 30,
+        },
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps", "Cloud"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    return JobDiscoveryService(
+        source if source is not None else EmptySource(),
+        repository,
+        profile,
+    )
+
+
+def test_stale_job_is_deactivated_after_complete_discovery():
+    existing_job = _make_stale_test_job()
+
+    class FakeRepository:
+        saved_jobs = None
+
+        def get_next_job_id(self):
+            return 101
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            self.saved_jobs = copy.deepcopy(jobs)
+
+    repository = FakeRepository()
+    service = _make_empty_discovery_service(repository)
+    existing_jobs = [existing_job]
+
+    result = service.discover_jobs(["Cloud Hyderabad"], existing_jobs)
+
+    assert result["complete"] is True
+    assert result["stale_count"] == 1
+    assert len(result["stale_jobs"]) == 1
+    assert existing_jobs[0].active is False
+    assert existing_jobs[0].is_active is False
+    assert repository.saved_jobs[0].active is False
+    assert repository.saved_jobs[0].is_active is False
+
+
+def test_recent_unseen_job_remains_active():
+    existing_job = _make_stale_test_job(days_old=10)
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 101
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            raise AssertionError(
+                "No persistence expected when nothing changed"
+            )
+
+    service = _make_empty_discovery_service(FakeRepository())
+
+    result = service.discover_jobs(
+        ["Cloud Hyderabad"],
+        [existing_job],
+    )
+
+    assert result["complete"] is True
+    assert result["stale_count"] == 0
+    assert existing_job.active is True
+
+
+def test_failed_query_does_not_deactivate_stale_job():
+    existing_job = _make_stale_test_job()
+    original_state = existing_job.to_dict()
+
+    class FailedResult:
+        success = False
+        jobs = []
+        error = "Simulated source failure"
+
+    class FailedSource:
+        def search(self, query):
+            return FailedResult()
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 101
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            raise AssertionError(
+                "Failed discovery must not persist"
+            )
+
+    service = _make_empty_discovery_service(
+        FakeRepository(),
+        FailedSource(),
+    )
+
+    result = service.discover_jobs(
+        ["Cloud Hyderabad"],
+        [existing_job],
+    )
+
+    assert result["complete"] is False
+    assert result["stale_count"] == 0
+    assert existing_job.to_dict() == original_state
+
+
+def test_persist_false_does_not_deactivate_original_stale_job():
+    existing_job = _make_stale_test_job()
+    original_state = existing_job.to_dict()
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 101
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            raise AssertionError(
+                "persist=False must not save"
+            )
+
+    service = _make_empty_discovery_service(FakeRepository())
+
+    result = service.discover_jobs(
+        ["Cloud Hyderabad"],
+        [existing_job],
+        persist=False,
+    )
+
+    assert result["complete"] is True
+    assert result["stale_count"] == 0
+    assert existing_job.to_dict() == original_state
+
+
+def test_failed_stale_persistence_does_not_mutate_original_job():
+    existing_job = _make_stale_test_job()
+    original_state = existing_job.to_dict()
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 101
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            assert jobs[0].active is False
+            assert jobs[0].is_active is False
+            raise OSError("Simulated stale persistence failure")
+
+    service = _make_empty_discovery_service(FakeRepository())
+
+    import pytest
+
+    with pytest.raises(
+        OSError,
+        match="Simulated stale persistence failure",
+    ):
+        service.discover_jobs(
+            ["Cloud Hyderabad"],
+            [existing_job],
+        )
+
+    assert existing_job.to_dict() == original_state
+
+def test_empty_query_list_does_not_deactivate_stale_jobs():
+    existing_job = _make_stale_test_job()
+    original_state = existing_job.to_dict()
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 101
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            raise AssertionError(
+                "Empty discovery must not persist stale changes"
+            )
+
+    service = _make_empty_discovery_service(FakeRepository())
+
+    result = service.discover_jobs([], [existing_job])
+
+    assert result["complete"] is True
+    assert result["stale_count"] == 0
+    assert existing_job.to_dict() == original_state

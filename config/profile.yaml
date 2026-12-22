@@ -1,143 +1,171 @@
 candidate:
-  name: Shaik Gulam Hussain
+  name: Shaik Gulam Hussian
+
 current_position:
   title: Content Operations Specialist
   company: Amazon
   experience_years: 4
+
 professional_focus:
   primary:
-  - Cloud Operations
-  - DevOps
-  - Cloud Engineering
+    - Cloud Operations
+    - Production Support
+    - Cloud Support
+    - Cloud Engineering
   secondary:
-  - Application Support
-  - Platform Operations
-  - Production Support
-  - Site Reliability Engineering
-certifications:
-- AWS Certified Solutions Architect - Associate
+    - Application Support
+    - Associate DevOps
+    - Linux Support
+    - Platform Operations
+
+certifications: []
+
+certification_history:
+  - name: AWS Certified Solutions Architect - Associate (SAA-C03)
+    status: expired
+    expired_year: 2026
+
 skills:
   cloud:
-  - AWS
-  - EC2
-  - EKS
-  - ECR
-  - IAM
-  - VPC
-  - S3
-  - RDS
-  - ALB
-  - Route 53
-  - CloudWatch
-  - SNS
-  - Secrets Manager
-  - SQS
+    - AWS
+    - EC2
+    - IAM
+    - CloudWatch
+    - VPC
+    - S3
+    - EKS
+    - ECR
+
   containers:
-  - Docker
-  - Kubernetes
-  - Helm
+    - Docker
+    - Kubernetes
+
   infrastructure_as_code:
-  - Terraform
-  - AWS CloudFormation
+    - Terraform
+
   cicd:
-  - Jenkins
-  - Git
-  monitoring:
-  - Amazon CloudWatch
-  - Prometheus
-  - Grafana
+    - Git
+    - GitHub Actions
+
   operating_systems:
-  - Linux
-  - Ubuntu
-  - Amazon Linux 2023
+    - Linux
+    - Ubuntu
+    - Amazon Linux
+    - Windows 10
+    - Windows 11
+
   programming:
-  - Python
-  - Bash
-  database:
-  - PostgreSQL
+    - Python
+    - JavaScript
+    - Bash
+    - SQL
+
   testing:
-  - Pytest
+    - Pytest
+
   configuration:
-  - YAML
+    - YAML
+    - JSON
+
+  data_and_reporting:
+    - Microsoft Excel
+    - Amazon QuickSight
+
+  automation:
+    - Tampermonkey
+    - Browser Automation
+
 experience_keywords:
-- Production Operations
-- Production Support
-- Incident Management
-- Incident Troubleshooting
-- Root Cause Analysis
-- Deployment Support
-- Release Management
-- Change Management
-- CI/CD
-- Infrastructure as Code
-- Cloud Automation
-- Monitoring
-- Observability
-- Kubernetes Operations
+  - Production Operations
+  - Production Support
+  - Incident Investigation
+  - Operational Troubleshooting
+  - Workflow Automation
+  - Process Improvement
+  - SQL Data Analysis
+  - Data Validation
+  - Log Investigation
+  - AWS Operational Support
+  - Application Troubleshooting
+  - Ticket Management
+  - Operational Reporting
+  - Cross-functional Coordination
+  - Root Cause Investigation
+
 target_roles:
   high_priority:
-  - Junior DevOps Engineer
-  - Associate DevOps Engineer
-  - DevOps Engineer
-  - Cloud Engineer
-  - Cloud Operations Engineer
-  - Cloud Support Engineer
-  - Application Support Engineer
-  - Platform Engineer
-  - Linux Engineer
+    - Associate Cloud Engineer
+    - Cloud Operations Engineer
+    - Cloud Support Engineer
+    - Associate DevOps Engineer
+    - Junior DevOps Engineer
+    - Application Support Engineer
+
   medium_priority:
-  - Site Reliability Engineer
-  - Systems Engineer
-  - Infrastructure Engineer
-  - Cloud Infrastructure Engineer
+    - DevOps Engineer
+    - Cloud Engineer
+    - Linux Support Engineer
+    - Linux Engineer
+    - Associate Site Reliability Engineer
+    - Systems Engineer
+    - Junior Platform Engineer
+
 job_preferences:
   experience_range:
     minimum_years: 0
     preferred_maximum_years: 4
+
   exclude_keywords:
-  - Senior
-  - Sr
-  - Lead
-  - Principal
-  - Architect
-  - Manager
-  - Director
-  - AVP
-  - Vice President
-  - VP
-  - Head
-  - Staff
+    - Senior
+    - Sr
+    - Lead
+    - Principal
+    - Architect
+    - Manager
+    - Director
+    - AVP
+    - Vice President
+    - VP
+    - Head
+    - Staff
+
   required_title_keywords:
-  - DevOps
-  - Cloud
-  - Site Reliability
-  - SRE
-  - Platform
-  - Linux
-  - System Administrator
-  - Application Support
+    - DevOps
+    - Cloud
+    - Site Reliability
+    - SRE
+    - Platform
+    - Linux
+    - System Administrator
+    - Application Support
+
   exclude_title_keywords:
-  - Data Platform
-  - AI Platform
-  - Java Platform
-  - RPA
-  - UiPath
-  - Banking
-  - Salesforce
-  - QA
-  - Testing
-  - Golang
-resume_versions:
-  conservative: V3
-  aggressive: V2
+    - Data Platform
+    - AI Platform
+    - Java Platform
+    - RPA
+    - UiPath
+    - Banking
+    - Salesforce
+    - QA
+    - Testing
+    - Golang
+
 job_discovery:
   locations:
-  - Hyderabad
-  - Bengaluru
-  - Remote
+    - Hyderabad
+    - Bengaluru
+    - Remote
+
   results_per_search: 10
+  pages_per_search: 1
+  max_posting_age_days: 7
+  max_queries: 50
+  stale_after_days: 30
+
   search_keywords:
   - AWS
+  - Cloud Operations
   - Linux
   - Docker
   - Kubernetes
@@ -145,47 +173,49 @@ job_discovery:
   - Jenkins
   - CI/CD
   - Python
+  - Application Support
+  - Production Support
   - Monitoring
+
   notifications:
     telegram:
       enabled: true
       minimum_score: 45
       recommendations:
-      - STRONG APPLY
-      - APPLY
-      - CONSIDER
+        - STRONG APPLY
+        - APPLY
+        - CONSIDER
+
 skill_evidence:
   professional:
-  - AWS
-  - EC2
-  - EKS
-  - IAM
-  - S3
-  - RDS
-  - ALB
-  - CloudWatch
-  - SQS
-  - SNS
+    - AWS
+    - EC2
+    - IAM
+    - CloudWatch
+    - SQL
+    - JavaScript
+    - Microsoft Excel
+    - Amazon QuickSight
+    - Tampermonkey
+    - Browser Automation
+
   personal_project:
-  - Python
-  - Git
-  - Pytest
-  - YAML
+    - Python
+    - Git
+    - GitHub Actions
+    - Pytest
+    - YAML
+    - JSON
+    - Docker
+
   collaborative_exposure:
-  - ECR
-  - VPC
-  - Route 53
-  - Secrets Manager
-  - Helm
-  - Terraform
-  - AWS CloudFormation
-  - Jenkins
-  - Prometheus
-  - Grafana
-  - Linux
-  - Ubuntu
-  - Amazon Linux 2023
-  - Bash
-  - PostgreSQL
-  - Docker
-  - Kubernetes
+    - EKS
+    - ECR
+    - Kubernetes
+    - Linux
+    - Ubuntu
+    - Amazon Linux
+    - Terraform
+    - VPC
+    - S3
+    - Bash

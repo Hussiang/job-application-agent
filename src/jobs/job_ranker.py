@@ -19,19 +19,33 @@ def _seniority_keywords(scoring):
     )
 
 
+
 def calculate_role_score(job_title, profile, scoring):
     title = (job_title or "").strip().lower()
 
-    if any(_contains_term(title, keyword) for keyword in _seniority_keywords(scoring)):
+    if any(
+        _contains_term(title, keyword)
+        for keyword in _seniority_keywords(scoring)
+    ):
         return scoring["role_match"]["related_role"]
+
+    # Normalize explicitly configured title aliases.
+    title_aliases = scoring.get("title_aliases", {})
+    canonical_title = title_aliases.get(title, title)
 
     high_priority_roles = profile["target_roles"]["high_priority"]
     medium_priority_roles = profile["target_roles"]["medium_priority"]
 
-    if any(_contains_term(title, role) for role in high_priority_roles):
+    if any(
+        _contains_term(canonical_title, role)
+        for role in high_priority_roles
+    ):
         return scoring["role_match"]["high_priority"]
 
-    if any(_contains_term(title, role) for role in medium_priority_roles):
+    if any(
+        _contains_term(canonical_title, role)
+        for role in medium_priority_roles
+    ):
         return scoring["role_match"]["medium_priority"]
 
     related_title_keywords = scoring.get(
@@ -41,11 +55,14 @@ def calculate_role_score(job_title, profile, scoring):
             "systems", "system", "operations", " sre ",
         ),
     )
-    if any(_contains_term(title, keyword.strip()) for keyword in related_title_keywords):
+
+    if any(
+        _contains_term(title, keyword.strip())
+        for keyword in related_title_keywords
+    ):
         return scoring["role_match"].get("related_role", 10)
 
     return scoring["role_match"].get("unrelated_role", 0)
-
 
 def _candidate_skill_evidence(profile):
     """Return normalized skills mapped to their strongest declared evidence tier."""
@@ -147,24 +164,59 @@ def calculate_experience_score(
     ]
 
 
+
 def calculate_responsibility_score(
     job_description,
     profile,
-    scoring
+    scoring,
+    job_responsibilities=None,
 ):
-    description = job_description.lower()
+    description = (job_description or "").lower()
 
-    candidate_keywords = [
-        keyword.lower()
-        for keyword in profile["experience_keywords"]
-    ]
+    candidate_keywords = {
+        keyword.strip().lower(): keyword
+        for keyword in profile.get("experience_keywords", [])
+        if isinstance(keyword, str) and keyword.strip()
+    }
 
-    matched_keywords = [
-        keyword
-        for keyword in candidate_keywords
-        if keyword in description
-    ]
+    matched_keywords = set()
 
+    # Preserve direct matching against the original job description.
+    for normalized_keyword, original_keyword in candidate_keywords.items():
+        if _contains_term(description, normalized_keyword):
+            matched_keywords.add(original_keyword)
+
+    # Match parsed job duties only through explicitly configured aliases.
+    responsibility_aliases = scoring.get(
+        "responsibility_aliases", {}
+    )
+
+    candidate_keyword_lookup = {
+        keyword.lower(): keyword
+        for keyword in profile.get("experience_keywords", [])
+        if isinstance(keyword, str)
+    }
+
+    for responsibility in job_responsibilities or []:
+        if not isinstance(responsibility, str):
+            continue
+
+        normalized_responsibility = responsibility.strip().lower()
+        mapped_keyword = responsibility_aliases.get(
+            normalized_responsibility
+        )
+
+        if not mapped_keyword:
+            continue
+
+        candidate_keyword = candidate_keyword_lookup.get(
+            mapped_keyword.strip().lower()
+        )
+
+        if candidate_keyword:
+            matched_keywords.add(candidate_keyword)
+
+    matched_keywords = sorted(matched_keywords)
     match_count = len(matched_keywords)
 
     if match_count == 0:
@@ -179,7 +231,6 @@ def calculate_responsibility_score(
         score = scoring["weights"]["responsibilities_match"]
 
     return score, matched_keywords
-
 
 def calculate_penalty(
     job_title,
@@ -254,14 +305,19 @@ def calculate_certification_score(
 
 
 def calculate_missing_skills(job_skills, profile):
-    candidate_skills = {
-        normalize_skill(skill)
-        for skills in profile.get("skills", {}).values()
-        for skill in skills
-        if normalize_skill(skill)
-    }
-    # Evidence tiers are authoritative when present, including project-only skills.
-    candidate_skills.update(_candidate_skill_evidence(profile).keys())
+    evidence = profile.get("skill_evidence")
+
+    if evidence:
+        # When evidence tiers exist, only explicitly evidenced skills count as covered.
+        candidate_skills = set(_candidate_skill_evidence(profile))
+    else:
+        # Backward compatibility for legacy profiles without evidence tiers.
+        candidate_skills = {
+            normalize_skill(skill)
+            for skills in profile.get("skills", {}).values()
+            for skill in skills
+            if normalize_skill(skill)
+        }
 
     missing_skills = []
     seen = set()
@@ -659,7 +715,8 @@ def rank_job(
         calculate_responsibility_score(
             job.description,
             profile,
-            scoring
+            scoring,
+            job_responsibilities=job.responsibilities,
         )
     )
 

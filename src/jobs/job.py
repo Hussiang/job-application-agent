@@ -45,7 +45,7 @@ class Job:
         default_factory=lambda: datetime.now().isoformat()
     )
 
-    active: bool = True
+    active: Optional[bool] = None
 
     telegram_notified: bool = False
     notification_hash: Optional[str] = None
@@ -55,6 +55,17 @@ class Job:
     def __post_init__(self):
         self._validate_required_fields()
         self._normalize_fields()
+
+        # Explicit active value takes precedence.
+        # Otherwise, preserve the legacy is_active value.
+        if self.active is None:
+            self.active = self.is_active
+
+        # Validate and synchronize both fields.
+        if not isinstance(self.active, bool):
+            raise ValueError("active must be a boolean")
+
+        self.is_active = self.active
 
     def _validate_required_fields(self):
         required_fields = {
@@ -191,7 +202,11 @@ class Job:
             ),
             is_active=data.get(
                 "is_active",
-                True,
+                data.get("active", True),
+            ),
+            active=data.get(
+                "active",
+                data.get("is_active", True),
             ),
             discovered_at=data.get(
                 "discovered_at",
@@ -211,10 +226,6 @@ class Job:
                     datetime.now().isoformat(),
                 ),
             ),
-            active=data.get(
-                "active",
-                True,
-            ),
             telegram_notified=data.get(
                 "telegram_notified",
                 False,
@@ -224,6 +235,6 @@ class Job:
                 "NEW",
             ),
             notification_hash=data.get(
-            "notification_hash"
+                "notification_hash"
             ),
         )
