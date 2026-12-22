@@ -1,6 +1,5 @@
 import pytest
 import run_discovery as discovery_runner
-
 from src.jobs.job import Job
 from run_discovery import collect_notification_candidates, parse_args
 
@@ -109,12 +108,14 @@ def configure_main(monkeypatch, discovery_result):
         "job_discovery": {
             "locations": ["Hyderabad"],
             "results_per_search": 10,
-        },
-        "notifications": {
-            "telegram": {
-                "enabled": True,
-                "minimum_score": 45,
-            }
+            "pages_per_search": 1,
+            "max_posting_age_days": 7,
+            "notifications": {
+                "telegram": {
+                    "enabled": True,
+                    "minimum_score": 45,
+                }
+            },
         },
     }
 
@@ -145,7 +146,7 @@ def configure_main(monkeypatch, discovery_result):
 
     class FakeAdzunaSource:
         def __init__(self, **kwargs):
-            pass
+            captured["adzuna_config"] = kwargs
 
     class FakeDiscoveryService:
         def __init__(self, **kwargs):
@@ -191,6 +192,16 @@ def configure_main(monkeypatch, discovery_result):
     )
 
     return captured
+    def unexpected_telegram(*args, **kwargs):
+        raise AssertionError("Telegram must not be initialized")
+
+    monkeypatch.setattr(
+        discovery_runner,
+        "TelegramNotifier",
+        unexpected_telegram,
+    )
+
+    return captured
 def test_dry_run_disables_persistence_and_notifications(monkeypatch):
     monkeypatch.setattr(
         "sys.argv",
@@ -210,7 +221,12 @@ def test_dry_run_disables_persistence_and_notifications(monkeypatch):
     discovery_runner.main()
 
     assert captured["persist"] is False
-
+    assert captured["adzuna_config"] == {
+        "locations": ["Hyderabad"],
+        "results_per_search": 10,
+        "pages_per_search": 1,
+        "max_posting_age_days": 7,
+}
 
 def test_no_telegram_keeps_discovery_persistence_enabled(monkeypatch):
     monkeypatch.setattr(
@@ -278,3 +294,62 @@ def test_incomplete_discovery_suppresses_notifications(monkeypatch):
     discovery_runner.main()
 
     assert captured["persist"] is True
+def test_get_telegram_config_prefers_nested_configuration():
+    profile = {
+        "job_discovery": {
+            "notifications": {
+                "telegram": {
+                    "enabled": True,
+                    "minimum_score": 60,
+                }
+            }
+        },
+        "notifications": {
+            "telegram": {
+                "enabled": False,
+                "minimum_score": 30,
+            }
+        },
+    }
+
+    assert discovery_runner.get_telegram_config(profile) == {
+        "enabled": True,
+        "minimum_score": 60,
+    }
+
+
+def test_get_telegram_config_uses_legacy_configuration():
+    profile = {
+        "job_discovery": {
+            "notifications": {
+                "telegram": None,
+            }
+        },
+        "notifications": {
+            "telegram": {
+                "enabled": False,
+                "minimum_score": 40,
+            }
+        },
+    }
+
+    assert discovery_runner.get_telegram_config(profile) == {
+        "enabled": False,
+        "minimum_score": 40,
+    }
+
+
+def test_get_telegram_config_handles_malformed_configuration():
+    profile = {
+        "job_discovery": {
+            "notifications": None,
+        },
+        "notifications": None,
+    }
+
+    assert discovery_runner.get_telegram_config(profile) == {}
+
+
+def test_get_telegram_config_handles_invalid_profile():
+    assert discovery_runner.get_telegram_config(None) == {}
+    assert discovery_runner.get_telegram_config([]) == {}

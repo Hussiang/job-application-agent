@@ -57,3 +57,13 @@ evidence_multipliers:
   professional: 1.0
   personal_project: 0.65
   collaborative_exposure: 0.4
+title_aliases:
+  associate, cloud ops: Associate Cloud Operations Engineer
+  associate cloud ops: Associate Cloud Operations Engineer
+  cloud ops engineer: Cloud Operations Engineer
+responsibility_aliases:
+  incident management: Incident Investigation
+  production support: Production Support
+  root cause analysis: Root Cause Investigation
+  troubleshooting: Operational Troubleshooting
+  automation: Workflow Automation

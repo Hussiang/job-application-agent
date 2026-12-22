@@ -1,7 +1,6 @@
 
 import copy
-from datetime import datetime
-
+from datetime import datetime, timedelta, timezone
 from src.discovery.job_relevance_filter import JobRelevanceFilter
 from src.jobs.job_parser import parse_job_description
 
@@ -13,13 +12,68 @@ class JobDiscoveryService:
         self.job_repository = job_repository
         self.relevance_filter = JobRelevanceFilter(profile)
 
+        discovery_config = profile.get("job_discovery", {})
+        if not isinstance(discovery_config, dict):
+            raise ValueError("job_discovery must be a dictionary")
+
+        max_posting_age_days = discovery_config.get(
+            "max_posting_age_days", 7
+        )
+
+        if (
+            isinstance(max_posting_age_days, bool)
+            or not isinstance(max_posting_age_days, int)
+            or max_posting_age_days < 1
+        ):
+            raise ValueError(
+                "max_posting_age_days must be a positive integer"
+            )
+
+        self.max_posting_age_days = max_posting_age_days
+
         skills_by_category = profile.get("skills", {})
         self.known_skills = [
             skill
             for category_skills in skills_by_category.values()
             for skill in category_skills
         ]
+    @staticmethod
+    def _parse_posted_date(posted_date):
+        """Parse a posting date into a timezone-aware datetime."""
+        if not posted_date:
+            return None
 
+        try:
+            parsed = datetime.fromisoformat(
+                str(posted_date).replace("Z", "+00:00")
+            )
+
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+
+            return parsed.astimezone(timezone.utc)
+
+        except (ValueError, TypeError, OverflowError):
+            return None
+
+    def _is_within_posting_window(self, posted_date):
+        """
+        Reject known-old postings.
+
+        Missing or malformed dates are retained because their age
+        cannot be established reliably.
+        """
+        parsed_date = self._parse_posted_date(posted_date)
+
+        if parsed_date is None:
+            return True
+
+        cutoff = (
+            datetime.now(timezone.utc)
+            - timedelta(days=self.max_posting_age_days)
+        )
+
+        return parsed_date >= cutoff
     def discover_jobs(self, queries, existing_jobs, persist=True):
         # Work on an isolated copy. The caller's list remains untouched
         # until a complete discovery run has been successfully saved.
@@ -35,6 +89,7 @@ class JobDiscoveryService:
         rejected_count = 0
         duplicate_count = 0
         updated_count = 0
+        expired_count = 0
         current_time = datetime.now().isoformat()
 
         for query in queries:
@@ -112,6 +167,27 @@ class JobDiscoveryService:
                 if existing_job:
                     duplicate_count += 1
 
+                    # Prefer a valid incoming date. Otherwise, use the
+                    # existing stored date to determine posting freshness.
+                    incoming_date = self._parse_posted_date(job.posted_date)
+                    existing_date = self._parse_posted_date(
+                        existing_job.posted_date
+                    )
+                    effective_posted_date = incoming_date or existing_date
+
+                    if (
+                        effective_posted_date is not None
+                        and not self._is_within_posting_window(
+                            effective_posted_date.isoformat()
+                        )
+                    ):
+                        expired_count += 1
+                        print(
+                            f"Expired posting ignored: {job.title} - "
+                            f"{job.company}"
+                        )
+                        continue
+
                     fields_changed = self._update_existing_job(
                         existing_job,
                         job,
@@ -131,7 +207,10 @@ class JobDiscoveryService:
 
                     updated_count += 1
                     continue
-
+                if not self._is_within_posting_window(job.posted_date):
+                    expired_count += 1
+                    print(f"Expired posting rejected: {job.title}")
+                    continue
                 job.job_id = next_job_id
                 job.first_seen = current_time
                 job.last_seen = current_time
@@ -168,7 +247,7 @@ class JobDiscoveryService:
         print(f"Changed jobs: {len(changed_jobs)}")
         print(f"Duplicates updated: {duplicate_count}")
         print(f"Rejected: {rejected_count}")
-
+        print(f"Expired postings ignored: {expired_count}")
         return {
             "new_jobs": new_jobs,
             "changed_jobs": changed_jobs,
@@ -177,6 +256,7 @@ class JobDiscoveryService:
             "successful_queries": successful_queries,
             "failed_queries": failed_queries,
             "jobs_returned": total_jobs_found,
+            "expired_count": expired_count,
         }
 
     def _update_existing_job(
@@ -207,7 +287,12 @@ class JobDiscoveryService:
 
             if new_value is None or new_value == "":
                 continue
-
+            # Never replace a valid stored posting date with invalid data.
+            if (
+                field_name == "posted_date"
+                and self._parse_posted_date(new_value) is None
+            ):
+                continue
             if isinstance(new_value, list) and not new_value:
                 continue
 

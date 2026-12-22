@@ -10,14 +10,16 @@ professional_focus:
   primary:
     - Cloud Operations
     - Production Support
+    - Cloud Support
     - Cloud Engineering
-    - DevOps
   secondary:
     - Application Support
+    - Associate DevOps
+    - Linux Support
     - Platform Operations
-    - Linux Operations
 
 certifications: []
+
 certification_history:
   - name: AWS Certified Solutions Architect - Associate (SAA-C03)
     status: expired
@@ -29,41 +31,49 @@ skills:
     - EC2
     - IAM
     - CloudWatch
-    - EKS
-    - ECR
     - VPC
     - S3
-    - ALB
+    - EKS
+    - ECR
+
   containers:
     - Docker
     - Kubernetes
+
   infrastructure_as_code:
     - Terraform
+
   cicd:
-    - Jenkins
     - Git
     - GitHub Actions
-  monitoring:
-    - Amazon CloudWatch
-    - Prometheus
-    - Grafana
+
   operating_systems:
     - Linux
     - Ubuntu
+    - Amazon Linux
     - Windows 10
     - Windows 11
+
   programming:
     - Python
-    - Bash
     - JavaScript
+    - Bash
     - SQL
+
   testing:
     - Pytest
+
   configuration:
     - YAML
+    - JSON
+
   data_and_reporting:
     - Microsoft Excel
     - Amazon QuickSight
+
+  automation:
+    - Tampermonkey
+    - Browser Automation
 
 experience_keywords:
   - Production Operations
@@ -72,36 +82,39 @@ experience_keywords:
   - Operational Troubleshooting
   - Workflow Automation
   - Process Improvement
-  - Log Investigation
-  - System Resource Utilization
-  - Ticket Management
-  - AWS Operational Support
-  - Linux Troubleshooting
   - SQL Data Analysis
+  - Data Validation
+  - Log Investigation
+  - AWS Operational Support
+  - Application Troubleshooting
+  - Ticket Management
   - Operational Reporting
   - Cross-functional Coordination
+  - Root Cause Investigation
 
 target_roles:
   high_priority:
-    - Junior DevOps Engineer
-    - Associate DevOps Engineer
-    - DevOps Engineer
-    - Cloud Engineer
+    - Associate Cloud Engineer
     - Cloud Operations Engineer
     - Cloud Support Engineer
+    - Associate DevOps Engineer
+    - Junior DevOps Engineer
     - Application Support Engineer
-    - Platform Engineer
-    - Linux Engineer
+
   medium_priority:
-    - Site Reliability Engineer
+    - DevOps Engineer
+    - Cloud Engineer
+    - Linux Support Engineer
+    - Linux Engineer
+    - Associate Site Reliability Engineer
     - Systems Engineer
-    - Infrastructure Engineer
-    - Cloud Infrastructure Engineer
+    - Junior Platform Engineer
 
 job_preferences:
   experience_range:
     minimum_years: 0
     preferred_maximum_years: 4
+
   exclude_keywords:
     - Senior
     - Sr
@@ -115,6 +128,7 @@ job_preferences:
     - VP
     - Head
     - Staff
+
   required_title_keywords:
     - DevOps
     - Cloud
@@ -124,6 +138,7 @@ job_preferences:
     - Linux
     - System Administrator
     - Application Support
+
   exclude_title_keywords:
     - Data Platform
     - AI Platform
@@ -136,26 +151,32 @@ job_preferences:
     - Testing
     - Golang
 
-resume_versions:
-  conservative: V3
-  aggressive: V2
-
 job_discovery:
   locations:
     - Hyderabad
     - Bengaluru
     - Remote
+
   results_per_search: 10
+  pages_per_search: 1
+  max_posting_age_days: 7
+  max_queries: 50
+  stale_after_days: 30
+
   search_keywords:
-    - AWS
-    - Linux
-    - Docker
-    - Kubernetes
-    - Terraform
-    - Jenkins
-    - CI/CD
-    - Python
-    - Monitoring
+  - AWS
+  - Cloud Operations
+  - Linux
+  - Docker
+  - Kubernetes
+  - Terraform
+  - Jenkins
+  - CI/CD
+  - Python
+  - Application Support
+  - Production Support
+  - Monitoring
+
   notifications:
     telegram:
       enabled: true
@@ -171,22 +192,30 @@ skill_evidence:
     - EC2
     - IAM
     - CloudWatch
-    - Linux
     - SQL
+    - JavaScript
+    - Microsoft Excel
+    - Amazon QuickSight
+    - Tampermonkey
+    - Browser Automation
+
   personal_project:
     - Python
     - Git
+    - GitHub Actions
     - Pytest
     - YAML
-    - GitHub Actions
+    - JSON
+    - Docker
+
   collaborative_exposure:
     - EKS
     - ECR
     - Kubernetes
-    - Docker
-    - VPC
-    - ALB
+    - Linux
+    - Ubuntu
+    - Amazon Linux
     - Terraform
-    - Jenkins
-    - Prometheus
-    - Grafana
+    - VPC
+    - S3
+    - Bash

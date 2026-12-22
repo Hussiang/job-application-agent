@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime, timedelta, timezone
 from src.discovery.job_discovery_service import JobDiscoveryService
 from src.jobs.job import Job
 
@@ -572,3 +573,332 @@ def test_discovery_does_not_mutate_source_job():
 
     assert result["complete"] is True
     assert discovered.to_dict() == original_state
+
+def test_old_posting_is_rejected():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=10)
+    ).isoformat()
+
+    job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Old Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=old_date,
+        source="Adzuna",
+    )
+
+    class FakeSource:
+        def search(self, query):
+            return [job]
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 1
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            raise AssertionError("Expired job must not be saved")
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    service = JobDiscoveryService(
+        FakeSource(), FakeRepository(), profile
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [])
+
+    assert result["complete"] is True
+    assert result["new_jobs"] == []
+    assert result["expired_count"] == 1
+
+
+def test_recent_posting_is_accepted():
+    recent_date = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+
+    job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Recent Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=recent_date,
+        source="Adzuna",
+    )
+
+    class FakeSource:
+        def search(self, query):
+            return [job]
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 1
+
+        def find_duplicate(self, job, existing_jobs):
+            return None
+
+        def save_jobs(self, jobs):
+            pass
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    service = JobDiscoveryService(
+        FakeSource(), FakeRepository(), profile
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [])
+
+    assert len(result["new_jobs"]) == 1
+    assert result["expired_count"] == 0
+
+
+def test_missing_posting_date_is_not_rejected():
+    service = JobDiscoveryService(None, None, {
+        "job_discovery": {"max_posting_age_days": 7}
+    })
+
+    assert service._is_within_posting_window(None) is True
+
+
+def test_malformed_posting_date_is_not_rejected():
+    service = JobDiscoveryService(None, None, {
+        "job_discovery": {"max_posting_age_days": 7}
+    })
+
+    assert service._is_within_posting_window(
+        "not-a-valid-date"
+    ) is True
+
+
+def test_old_duplicate_is_not_reactivated():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+
+    existing_job = Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=old_date,
+        source="Adzuna",
+        active=False,
+    )
+
+    incoming_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Updated AWS and Linux role",
+        posted_date=old_date,
+        source="Adzuna",
+    )
+
+    class FakeSource:
+        def search(self, query):
+            return [incoming_job]
+
+    class FakeRepository:
+        def get_next_job_id(self):
+            return 2
+
+        def find_duplicate(self, job, existing_jobs):
+            return existing_jobs[0]
+
+        def save_jobs(self, jobs):
+            pass
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    service = JobDiscoveryService(
+        FakeSource(), FakeRepository(), profile
+    )
+
+    original_state = existing_job.to_dict()
+
+    result = service.discover_jobs(
+        ["DevOps Hyderabad"], [existing_job]
+    )
+
+    assert result["expired_count"] == 1
+    assert result["changed_jobs"] == []
+    assert existing_job.to_dict() == original_state
+
+def _create_date_test_service(incoming_job, existing_job):
+    class FakeSource:
+        def search(self, query):
+            return [incoming_job]
+
+    class FakeRepository:
+        def __init__(self):
+            self.saved_jobs = None
+
+        def get_next_job_id(self):
+            return 2
+
+        def find_duplicate(self, job, existing_jobs):
+            return existing_jobs[0]
+
+        def save_jobs(self, jobs):
+            self.saved_jobs = jobs
+
+    profile = {
+        "job_discovery": {"max_posting_age_days": 7},
+        "skills": {"cloud": ["AWS", "Linux"]},
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    repository = FakeRepository()
+    service = JobDiscoveryService(FakeSource(), repository, profile)
+
+    return service, repository
+
+
+def _create_duplicate_job(posted_date):
+    return Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="AWS and Linux role",
+        posted_date=posted_date,
+        source="Adzuna",
+        active=False,
+    )
+
+
+def test_fresh_incoming_date_takes_precedence_over_old_stored_date():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+    fresh_date = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(old_date)
+    incoming_job = _create_duplicate_job(fresh_date)
+    incoming_job.job_id = 0
+    incoming_job.description = "Updated AWS and Linux role"
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 0
+    assert len(result["changed_jobs"]) == 1
+    updated_job = result["changed_jobs"][0]
+    assert updated_job.posted_date == fresh_date
+    assert updated_job.active is True
+    assert repository.saved_jobs[0].posted_date == fresh_date
+
+def test_malformed_incoming_date_falls_back_to_old_stored_date():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(old_date)
+    incoming_job = _create_duplicate_job("not-a-valid-date")
+    incoming_job.job_id = 0
+
+    original_state = existing_job.to_dict()
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 1
+    assert result["changed_jobs"] == []
+    assert existing_job.to_dict() == original_state
+    assert repository.saved_jobs is None
+
+
+def test_missing_incoming_date_falls_back_to_old_stored_date():
+    old_date = (
+        datetime.now(timezone.utc) - timedelta(days=15)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(old_date)
+    incoming_job = _create_duplicate_job(None)
+    incoming_job.job_id = 0
+
+    original_state = existing_job.to_dict()
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 1
+    assert result["changed_jobs"] == []
+    assert existing_job.to_dict() == original_state
+    assert repository.saved_jobs is None
+
+
+def test_malformed_incoming_date_does_not_overwrite_recent_stored_date():
+    recent_date = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+
+    existing_job = _create_duplicate_job(recent_date)
+    incoming_job = _create_duplicate_job("not-a-valid-date")
+    incoming_job.job_id = 0
+    incoming_job.description = "Updated AWS and Linux role"
+
+    service, repository = _create_date_test_service(
+        incoming_job, existing_job
+    )
+
+    result = service.discover_jobs(["DevOps Hyderabad"], [existing_job])
+
+    assert result["expired_count"] == 0
+    assert len(result["changed_jobs"]) == 1
+
+    updated_job = result["changed_jobs"][0]
+
+    assert updated_job.posted_date == recent_date
+    assert updated_job.active is True
+    assert repository.saved_jobs[0].posted_date == recent_date
+
+    # The caller's original object must remain untouched.
+    assert existing_job.posted_date == recent_date
+    assert existing_job.active is False

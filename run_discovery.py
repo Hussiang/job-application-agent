@@ -77,6 +77,34 @@ def parse_args(argv=None):
     return args
 
 
+def get_telegram_config(profile):
+    """Return a validated Telegram configuration dictionary."""
+    if not isinstance(profile, dict):
+        return {}
+
+    discovery_config = profile.get("job_discovery")
+    if not isinstance(discovery_config, dict):
+        discovery_config = {}
+
+    nested_notifications = discovery_config.get("notifications")
+    if not isinstance(nested_notifications, dict):
+        nested_notifications = {}
+
+    nested_telegram = nested_notifications.get("telegram")
+    if isinstance(nested_telegram, dict):
+        return nested_telegram
+
+    legacy_notifications = profile.get("notifications")
+    if not isinstance(legacy_notifications, dict):
+        legacy_notifications = {}
+
+    legacy_telegram = legacy_notifications.get("telegram")
+    if isinstance(legacy_telegram, dict):
+        return legacy_telegram
+
+    return {}
+
+
 def main():
     args = parse_args()
 
@@ -86,14 +114,34 @@ def main():
     repository = JobRepository(DATA_FILE)
     stored_jobs = JsonJobSource(DATA_FILE).fetch_jobs()
 
-# Dry-run must never mutate the objects representing stored jobs.
+
+    # Dry-run must never mutate the objects representing stored jobs.
     jobs = deepcopy(stored_jobs) if args.dry_run else stored_jobs
+
     discovery_config = profile.get("job_discovery", {})
+    if not isinstance(discovery_config, dict):
+        raise ValueError("job_discovery must be a dictionary")
     locations = discovery_config.get("locations", [])
     results_per_search = discovery_config.get("results_per_search", 10)
+    pages_per_search = discovery_config.get("pages_per_search", 1)
+    max_posting_age_days = discovery_config.get("max_posting_age_days", 7)
 
-    notification_config = (
-        profile.get("notifications", {}).get("telegram", {})
+    # Support the actual profile structure, with a legacy fallback.
+    notification_config = get_telegram_config(profile)
+
+    # Initialize job source.
+    source = AdzunaJobSource(
+        locations=locations,
+        results_per_search=results_per_search,
+        pages_per_search=pages_per_search,
+        max_posting_age_days=max_posting_age_days,
+    )
+
+    # Initialize discovery service.
+    discovery_service = JobDiscoveryService(
+        job_source=source,
+        job_repository=repository,
+        profile=profile,
     )
 
     # Build search queries.
@@ -113,18 +161,6 @@ def main():
     if args.dry_run:
         print("DRY RUN MODE: database writes and notifications are disabled.")
 
-    # Initialize job source.
-    source = AdzunaJobSource(
-        locations=locations,
-        results_per_search=results_per_search,
-    )
-
-    # Initialize discovery service.
-    discovery_service = JobDiscoveryService(
-        job_source=source,
-        job_repository=repository,
-        profile=profile,
-    )
 
     # Discover jobs.
     discovery_result = discovery_service.discover_jobs(
@@ -164,7 +200,6 @@ def main():
         key=lambda item: item["score"],
         reverse=True,
     )
-
     # Display recommendations before notification handling.
     if ranked_discovered_jobs:
         show_top_jobs(ranked_discovered_jobs)
@@ -240,7 +275,6 @@ def main():
     )
 
     print(f"Daily digest sent: {digest_sent}")
-
 
 if __name__ == "__main__":
     main()

@@ -1,3 +1,4 @@
+
 import os
 import re
 import time
@@ -19,10 +20,11 @@ class JobSearchResult:
     success: bool
     jobs: list[Job] = field(default_factory=list)
     error: str | None = None
+    raw_result_count: int = 0
 
 
 class AdzunaJobSource:
-    BASE_URL = "https://api.adzuna.com/v1/api/jobs/in/search/1"
+    BASE_URL = "https://api.adzuna.com/v1/api/jobs/in/search/{page}"
 
     def __init__(
         self,
@@ -31,12 +33,16 @@ class AdzunaJobSource:
         max_retries=3,
         retry_delay=2,
         request_interval=1.0,
+        pages_per_search=1,
+        max_posting_age_days=7,
     ):
         self.locations = locations
         self.results_per_search = results_per_search
         self.max_retries = max(1, int(max_retries))
         self.retry_delay = retry_delay
         self.request_interval = request_interval
+        self.pages_per_search = max(1, int(pages_per_search))
+        self.max_posting_age_days = max(1, int(max_posting_age_days))
         self._last_request_at = None
 
         self.app_id = os.getenv("ADZUNA_APP_ID")
@@ -48,11 +54,15 @@ class AdzunaJobSource:
             raise ValueError("ADZUNA_APP_KEY is not configured.")
 
     def _wait_for_request_interval(self):
-        if self._last_request_at is not None:
-            elapsed = time.monotonic() - self._last_request_at
-            remaining = self.request_interval - elapsed
+        last_request_at = getattr(self, "_last_request_at", None)
+        request_interval = getattr(self, "request_interval", 1.0)
+
+        if last_request_at is not None:
+            elapsed = time.monotonic() - last_request_at
+            remaining = request_interval - elapsed
             if remaining > 0:
                 time.sleep(remaining)
+
         self._last_request_at = time.monotonic()
 
     def _failure(self, query: str, message: str) -> JobSearchResult:
@@ -63,28 +73,71 @@ class AdzunaJobSource:
         location = self._extract_location(query)
         search_term = self._build_search_term(query, location)
 
+        all_jobs = []
+        total_raw_result_count = 0
+        pages_per_search = max(
+            1, int(getattr(self, "pages_per_search", 1))
+        )
+
+        for page in range(1, pages_per_search + 1):
+            page_result = self._search_page(
+                query=query,
+                search_term=search_term,
+                location=location,
+                page=page,
+            )
+
+            if not page_result.success:
+                return page_result
+
+            all_jobs.extend(page_result.jobs)
+            total_raw_result_count += page_result.raw_result_count
+
+            # No need to request another page when this page is not full.
+            if page_result.raw_result_count < self.results_per_search:
+                break
+
+        return JobSearchResult(
+            query=query,
+            success=True,
+            jobs=all_jobs,
+            raw_result_count=total_raw_result_count,
+        )
+    def _search_page(self, query, search_term, location, page):
         params = {
             "app_id": self.app_id,
             "app_key": self.app_key,
             "what": search_term,
             "results_per_page": self.results_per_search,
+            "sort_by": "date",
             "content-type": "application/json",
         }
+
+        max_posting_age_days = getattr(
+            self, "max_posting_age_days", 7
+        )
+        if max_posting_age_days is not None:
+            params["max_days_old"] = max_posting_age_days
+
         if location:
             params["where"] = location
 
-        for attempt in range(1, self.max_retries + 1):
+        max_retries = max(1, int(getattr(self, "max_retries", 3)))
+        retry_delay = getattr(self, "retry_delay", 2)
+
+        for attempt in range(1, max_retries + 1):
             self._wait_for_request_interval()
+
             try:
                 response = requests.get(
-                    self.BASE_URL,
+                    self.BASE_URL.format(page=page),
                     params=params,
                     timeout=20,
                 )
                 status = response.status_code
 
                 if status == 429 or 500 <= status <= 599:
-                    if attempt == self.max_retries:
+                    if attempt == max_retries:
                         return self._failure(
                             query,
                             f"HTTP {status} after {attempt} attempts",
@@ -94,11 +147,12 @@ class AdzunaJobSource:
                     try:
                         delay = float(retry_after)
                     except (TypeError, ValueError):
-                        delay = self.retry_delay * attempt
+                        delay = retry_delay * attempt
+
                     delay = max(0, min(delay, 60))
                     print(
                         f"Adzuna returned HTTP {status}. Retrying in "
-                        f"{delay:.1f} seconds ({attempt}/{self.max_retries})."
+                        f"{delay:.1f} seconds ({attempt}/{max_retries})."
                     )
                     time.sleep(delay)
                     continue
@@ -115,26 +169,33 @@ class AdzunaJobSource:
 
                 results = data.get("results")
                 if not isinstance(results, list):
-                    return self._failure(query, "Missing valid results list")
+                    return self._failure(
+                        query, "Missing valid results list"
+                    )
 
                 return JobSearchResult(
                     query=query,
                     success=True,
                     jobs=self._normalize_jobs(results),
-                )
+                    raw_result_count=len(results),
+               )
 
             except requests.HTTPError as error:
-                return self._failure(query, f"HTTP request rejected: {error}")
+                return self._failure(
+                    query, f"HTTP request rejected: {error}"
+                )
+
             except requests.RequestException as error:
-                if attempt == self.max_retries:
+                if attempt == max_retries:
                     return self._failure(
                         query,
                         f"Request failed after {attempt} attempts: {error}",
                     )
-                delay = self.retry_delay * attempt
+
+                delay = retry_delay * attempt
                 print(
                     f"Adzuna request error. Retrying in {delay} seconds "
-                    f"({attempt}/{self.max_retries})."
+                    f"({attempt}/{max_retries})."
                 )
                 time.sleep(delay)
 
@@ -160,6 +221,7 @@ class AdzunaJobSource:
 
     def _normalize_jobs(self, results) -> list[Job]:
         jobs = []
+
         for result in results:
             if not isinstance(result, dict):
                 continue
@@ -194,4 +256,5 @@ class AdzunaJobSource:
                 job_url=result.get("redirect_url") or result.get("url"),
             )
             jobs.append(job)
+
         return jobs
