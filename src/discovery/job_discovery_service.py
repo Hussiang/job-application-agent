@@ -132,8 +132,10 @@ class JobDiscoveryService:
                     + (parsed_job.responsibilities or [])
                 ))
 
-                if parsed_job.experience_required is not None:
-                    job.experience_required = parsed_job.experience_required
+                if parsed_job.experience_min_years is not None:
+                    job.experience_required = parsed_job.experience_min_years
+                    job.experience_min_years = parsed_job.experience_min_years
+                    job.experience_max_years = parsed_job.experience_max_years
 
                 if parsed_job.certification_requirement is not None:
                     job.certification_requirement = (
@@ -285,12 +287,33 @@ class JobDiscoveryService:
             "description",
             "skills",
             "responsibilities",
-            "experience_required",
             "certification_requirement",
             "posted_date",
             "source",
             "job_url",
         ]
+        # Update experience fields atomically when new experience data exists.
+        if new_job.experience_min_years is not None:
+            new_experience = (
+                new_job.experience_min_years,
+                new_job.experience_max_years,
+            )
+            old_experience = (
+                existing_job.experience_min_years,
+                existing_job.experience_max_years,
+            )
+
+            if old_experience != new_experience:
+                existing_job.experience_required = (
+                    new_job.experience_min_years
+                )
+                existing_job.experience_min_years = (
+                    new_job.experience_min_years
+                )
+                existing_job.experience_max_years = (
+                    new_job.experience_max_years
+                )
+                fields_changed = True
 
         for field_name in fields_to_update:
             old_value = getattr(existing_job, field_name)

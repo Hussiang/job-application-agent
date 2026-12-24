@@ -49,6 +49,41 @@ def test_incomplete_duplicate_does_not_erase_existing_data():
     assert existing_job.description == "Updated job listing"
     assert existing_job.last_seen == "2026-11-16T15:30:00"
 
+def test_duplicate_without_experience_preserves_existing_range():
+    service = JobDiscoveryService(
+        job_source=None,
+        job_repository=None,
+        profile={},
+    )
+
+    existing_job = Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Existing role",
+        experience_required=3,
+        experience_min_years=3,
+        experience_max_years=8,
+    )
+
+    incoming_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Updated role",
+    )
+
+    service._update_existing_job(
+        existing_job,
+        incoming_job,
+        "2026-12-22T15:30:00",
+    )
+
+    assert existing_job.experience_required == 3
+    assert existing_job.experience_min_years == 3
+    assert existing_job.experience_max_years == 8
 
 def test_duplicate_job_accepts_meaningful_new_data():
     service = JobDiscoveryService(
@@ -1125,3 +1160,82 @@ def test_empty_query_list_does_not_deactivate_stale_jobs():
     assert result["complete"] is True
     assert result["stale_count"] == 0
     assert existing_job.to_dict() == original_state
+
+def test_duplicate_experience_range_is_updated_atomically():
+    service = JobDiscoveryService(
+        job_source=None,
+        job_repository=None,
+        profile={},
+    )
+
+    existing_job = Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Existing role",
+        experience_required=3,
+        experience_min_years=3,
+        experience_max_years=8,
+    )
+
+    incoming_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Updated role",
+        experience_required=4,
+        experience_min_years=4,
+        experience_max_years=6,
+    )
+
+    service._update_existing_job(
+        existing_job,
+        incoming_job,
+        "2026-12-22T15:30:00",
+    )
+
+    assert existing_job.experience_required == 4
+    assert existing_job.experience_min_years == 4
+    assert existing_job.experience_max_years == 6
+
+
+def test_duplicate_single_experience_clears_old_maximum():
+    service = JobDiscoveryService(
+        job_source=None,
+        job_repository=None,
+        profile={},
+    )
+
+    existing_job = Job(
+        job_id=1,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Existing role",
+        experience_required=3,
+        experience_min_years=3,
+        experience_max_years=8,
+    )
+
+    incoming_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="Updated role",
+        experience_required=3,
+        experience_min_years=3,
+        experience_max_years=None,
+    )
+
+    service._update_existing_job(
+        existing_job,
+        incoming_job,
+        "2026-12-22T15:30:00",
+    )
+
+    assert existing_job.experience_required == 3
+    assert existing_job.experience_min_years == 3
+    assert existing_job.experience_max_years is None

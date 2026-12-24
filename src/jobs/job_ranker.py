@@ -389,7 +389,10 @@ def check_job_eligibility(job: Job, profile):
 
     if job_experience is not None:
         if job_experience > preferred_maximum + 2:
-            reasons.append(f"Requires {job_experience}+ years of experience")
+            experience_text = f"{job_experience:g}"
+            reasons.append(
+                f"Requires {experience_text}+ years of experience"
+            )
             major_mismatch = True
         elif job_experience > preferred_maximum:
             reasons.append(

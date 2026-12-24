@@ -25,6 +25,8 @@ class Job:
     responsibilities: List[str] = field(default_factory=list)
 
     experience_required: Optional[float] = None
+    experience_min_years: Optional[float] = None
+    experience_max_years: Optional[float] = None
     certification_requirement: Optional[str] = None
 
     posted_date: Optional[str] = None
@@ -61,7 +63,6 @@ class Job:
         if self.active is None:
             self.active = self.is_active
 
-        # Validate and synchronize both fields.
         if not isinstance(self.active, bool):
             raise ValueError("active must be a boolean")
 
@@ -140,6 +141,23 @@ class Job:
 
         self.status = self.status.upper().strip()
 
+        # Preserve compatibility with legacy records.
+        if self.experience_min_years is None:
+            self.experience_min_years = self.experience_required
+
+        if self.experience_required is None:
+            self.experience_required = self.experience_min_years
+
+        if (
+            self.experience_min_years is not None
+            and self.experience_max_years is not None
+            and self.experience_max_years < self.experience_min_years
+        ):
+            raise ValueError(
+                "experience_max_years cannot be less than "
+                "experience_min_years"
+            )
+
     def to_dict(self) -> dict:
         return {
             "id": self.job_id,
@@ -150,6 +168,8 @@ class Job:
             "skills": self.skills,
             "responsibilities": self.responsibilities,
             "experience_required": self.experience_required,
+            "experience_min_years": self.experience_min_years,
+            "experience_max_years": self.experience_max_years,
             "certification_requirement": (
                 self.certification_requirement
             ),
@@ -177,29 +197,20 @@ class Job:
                 "Not specified",
             ),
             description=data["description"],
-            skills=data.get(
-                "skills",
-                [],
+            skills=data.get("skills", []),
+            responsibilities=data.get("responsibilities", []),
+            experience_required=data.get("experience_required"),
+            experience_min_years=data.get(
+                "experience_min_years",
+                data.get("experience_required"),
             ),
-            responsibilities=data.get(
-                "responsibilities",
-                [],
-            ),
-            experience_required=data.get(
-                "experience_required"
-            ),
+            experience_max_years=data.get("experience_max_years"),
             certification_requirement=data.get(
                 "certification_requirement"
             ),
-            posted_date=data.get(
-                "posted_date"
-            ),
-            source=data.get(
-                "source"
-            ),
-            job_url=data.get(
-                "job_url"
-            ),
+            posted_date=data.get("posted_date"),
+            source=data.get("source"),
+            job_url=data.get("job_url"),
             is_active=data.get(
                 "is_active",
                 data.get("active", True),
@@ -230,11 +241,6 @@ class Job:
                 "telegram_notified",
                 False,
             ),
-            status=data.get(
-                "status",
-                "NEW",
-            ),
-            notification_hash=data.get(
-                "notification_hash"
-            ),
+            status=data.get("status", "NEW"),
+            notification_hash=data.get("notification_hash"),
         )

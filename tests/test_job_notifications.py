@@ -254,3 +254,82 @@ def test_notifier_exception_does_not_mark_job_as_notified():
     assert service.notify_new_jobs([ranked_job]) == 0
     assert job.telegram_notified is False
     assert job.notification_hash is None
+
+
+def test_experience_range_change_triggers_notification():
+    service, notifier = create_service()
+    job = create_job()
+
+    job.experience_required = 3
+    job.experience_min_years = 3
+    job.experience_max_years = 8
+
+    ranked_job = {
+        "job": job,
+        "score": 60,
+        "recommendation": "APPLY",
+    }
+
+    first_sent = service.notify_new_jobs([ranked_job])
+    original_hash = job.notification_hash
+
+    job.experience_max_years = 6
+
+    second_sent = service.notify_new_jobs([ranked_job])
+
+    assert first_sent == 1
+    assert second_sent == 1
+    assert job.notification_hash != original_hash
+    assert len(notifier.messages) == 2
+
+
+def test_notification_message_displays_experience_range():
+    service, _ = create_service()
+    job = create_job()
+
+    job.experience_required = 3
+    job.experience_min_years = 3
+    job.experience_max_years = 8
+
+    message = service._build_message(
+        job,
+        {
+            "recommendation": "CONSIDER",
+            "score": 50,
+        },
+    )
+
+    assert "Experience: 3–8 years" in message
+
+
+def test_notification_message_displays_single_experience():
+    service, _ = create_service()
+    job = create_job()
+
+    job.experience_required = 3
+    job.experience_min_years = 3
+    job.experience_max_years = None
+
+    message = service._build_message(
+        job,
+        {
+            "recommendation": "CONSIDER",
+            "score": 50,
+        },
+    )
+
+    assert "Experience: 3+ years" in message
+
+def test_notification_message_displays_unspecified_experience():
+    service, _ = create_service()
+    job = create_job()
+
+    message = service._build_message(
+        job,
+        {
+            "recommendation": "CONSIDER",
+            "score": 50,
+        },
+    )
+
+    assert "Experience: Not specified" in message
