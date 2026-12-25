@@ -1,4 +1,5 @@
 from unittest.mock import Mock, patch
+import pytest
 import requests
 from src.sources.adzuna_job_source import AdzunaJobSource, JobSearchResult
 
@@ -395,3 +396,174 @@ def test_search_retries_second_page_and_returns_combined_results(mock_sleep):
     assert requested_urls[2].endswith("/search/2")
 
     mock_sleep.assert_called_once_with(2)
+
+
+
+def test_normalization_keeps_listing_without_description():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": "Example Tech"},
+            "location": {"display_name": "Hyderabad"},
+            "description": None,
+        }
+    ])
+
+    assert len(jobs) == 1
+    assert jobs[0].description == ""
+    assert jobs[0].data_quality_status == "INCOMPLETE"
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {
+            "title": "",
+            "company": {"display_name": "Example Tech"},
+        },
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": ""},
+        },
+        {
+            "title": "   ",
+            "company": {"display_name": "Example Tech"},
+        },
+        {
+            "title": "DevOps Engineer",
+            "company": {},
+        },
+    ],
+)
+def test_normalization_skips_records_without_valid_identity(record):
+    source = make_source()
+
+    assert source._normalize_jobs([record]) == []
+
+
+def test_normalization_skips_malformed_record_and_continues():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        None,
+        {
+            "title": "DevOps Engineer",
+            "company": {},
+        },
+        {
+            "title": "Cloud Engineer",
+            "company": {"display_name": "Cloud Tech"},
+            "description": "AWS and Linux experience required.",
+        },
+    ])
+
+    assert len(jobs) == 1
+    assert jobs[0].title == "Cloud Engineer"
+    assert jobs[0].company == "Cloud Tech"
+
+
+def test_normalization_defaults_missing_location():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": "Example Tech"},
+        }
+    ])
+
+    assert len(jobs) == 1
+    assert jobs[0].location == "Not specified"
+
+
+def test_normalization_skips_non_string_description():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": "Example Tech"},
+            "description": 123,
+        }
+    ])
+
+    assert jobs == []
+
+
+def test_normalization_keeps_listing_without_description():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": "Example Tech"},
+            "location": {"display_name": "Hyderabad"},
+            "description": None,
+        }
+    ])
+
+    assert len(jobs) == 1
+    assert jobs[0].description == ""
+    assert jobs[0].data_quality_status == "INCOMPLETE"
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"title": "", "company": {"display_name": "Example Tech"}},
+        {"title": "DevOps Engineer", "company": {"display_name": ""}},
+        {"title": "   ", "company": {"display_name": "Example Tech"}},
+        {"title": "DevOps Engineer", "company": {}},
+    ],
+)
+def test_normalization_skips_records_without_valid_identity(record):
+    source = make_source()
+    assert source._normalize_jobs([record]) == []
+
+
+def test_normalization_skips_malformed_record_and_continues():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        None,
+        {"title": "DevOps Engineer", "company": {}},
+        {
+            "title": "Cloud Engineer",
+            "company": {"display_name": "Cloud Tech"},
+            "description": "AWS and Linux experience required.",
+        },
+    ])
+
+    assert len(jobs) == 1
+    assert jobs[0].title == "Cloud Engineer"
+    assert jobs[0].company == "Cloud Tech"
+
+
+def test_normalization_defaults_missing_location():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": "Example Tech"},
+        }
+    ])
+
+    assert len(jobs) == 1
+    assert jobs[0].location == "Not specified"
+
+
+def test_normalization_skips_non_string_description():
+    source = make_source()
+
+    jobs = source._normalize_jobs([
+        {
+            "title": "DevOps Engineer",
+            "company": {"display_name": "Example Tech"},
+            "description": 123,
+        }
+    ])
+
+    assert jobs == []

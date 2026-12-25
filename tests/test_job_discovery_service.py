@@ -1239,3 +1239,205 @@ def test_duplicate_single_experience_clears_old_maximum():
     assert existing_job.experience_required == 3
     assert existing_job.experience_min_years == 3
     assert existing_job.experience_max_years is None
+
+
+def _create_enrichment_test_environment(jobs):
+    class FakeSource:
+        def __init__(self, jobs):
+            self.jobs = jobs
+
+        def search(self, query):
+            return self.jobs
+
+    class FakeRepository:
+        def __init__(self):
+            self.saved_jobs = None
+
+        def get_next_job_id(self):
+            return 10
+
+        def find_duplicate(self, job, existing_jobs):
+            for existing in existing_jobs:
+                if (
+                    existing.title.lower() == job.title.lower()
+                    and existing.company.lower() == job.company.lower()
+                ):
+                    return existing
+            return None
+
+        def save_jobs(self, jobs):
+            self.saved_jobs = copy.deepcopy(jobs)
+
+    profile = {
+        "skills": {
+            "cloud": ["AWS"],
+            "containers": ["Docker", "Kubernetes"],
+        },
+        "job_preferences": {
+            "required_title_keywords": ["DevOps"],
+            "exclude_title_keywords": [],
+            "exclude_keywords": [],
+        },
+    }
+
+    source = FakeSource(jobs)
+    repository = FakeRepository()
+    service = JobDiscoveryService(source, repository, profile)
+
+    return source, repository, service
+
+
+def test_discovery_persists_job_without_description():
+    incomplete_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="",
+        source="Adzuna",
+        job_url="https://example.com/jobs/1",
+    )
+
+    source, repository, service = _create_enrichment_test_environment(
+        [incomplete_job]
+    )
+
+    existing_jobs = []
+    result = service.discover_jobs(["DevOps Hyderabad"], existing_jobs)
+
+    assert result["complete"] is True
+    assert len(result["new_jobs"]) == 1
+    assert len(existing_jobs) == 1
+
+    discovered = existing_jobs[0]
+
+    assert discovered.job_id == 10
+    assert discovered.data_quality_status == "INCOMPLETE"
+    assert discovered.description == ""
+    assert discovered.skills == []
+    assert repository.saved_jobs is not None
+    assert repository.saved_jobs[0].data_quality_status == "INCOMPLETE"
+
+
+def test_discovery_enriches_existing_incomplete_job():
+    incomplete_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="",
+        source="Adzuna",
+        job_url="https://example.com/jobs/1",
+    )
+
+    source, repository, service = _create_enrichment_test_environment(
+        [incomplete_job]
+    )
+
+    existing_jobs = []
+
+    first_result = service.discover_jobs(
+        ["DevOps Hyderabad"],
+        existing_jobs,
+    )
+
+    assert first_result["complete"] is True
+    assert len(existing_jobs) == 1
+    assert existing_jobs[0].data_quality_status == "INCOMPLETE"
+
+    original_id = existing_jobs[0].job_id
+
+    source.jobs = [
+        Job(
+            job_id=0,
+            title="DevOps Engineer",
+            company="Example Tech",
+            location="Hyderabad",
+            description=(
+                "We need AWS, Docker and Kubernetes experience. "
+                "Minimum of 3 years of experience. "
+                "Responsibilities include deployment and monitoring."
+            ),
+            source="Adzuna",
+            job_url="https://example.com/jobs/1",
+        )
+    ]
+
+    second_result = service.discover_jobs(
+        ["DevOps Hyderabad"],
+        existing_jobs,
+    )
+
+    assert second_result["complete"] is True
+    assert len(second_result["new_jobs"]) == 0
+    assert len(existing_jobs) == 1
+
+    enriched = existing_jobs[0]
+
+    assert enriched.job_id == original_id
+    assert enriched.data_quality_status == "COMPLETE"
+    assert enriched.description != ""
+    assert {"AWS", "Docker", "Kubernetes"}.issubset(
+        set(enriched.skills)
+    )
+    assert enriched.experience_min_years == 3
+
+    assert repository.saved_jobs is not None
+    assert repository.saved_jobs[0].job_id == original_id
+    assert repository.saved_jobs[0].data_quality_status == "COMPLETE"
+
+
+def test_incomplete_duplicate_does_not_erase_complete_job():
+    existing_job = Job(
+        job_id=5,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Hyderabad",
+        description="AWS, Docker and Kubernetes experience.",
+        skills=["AWS", "Docker", "Kubernetes"],
+        responsibilities=["Deployment", "Monitoring"],
+        experience_required=3,
+        experience_min_years=3,
+        experience_max_years=5,
+        source="Adzuna",
+        job_url="https://example.com/jobs/1",
+    )
+
+    incomplete_job = Job(
+        job_id=0,
+        title="DevOps Engineer",
+        company="Example Tech",
+        location="Not specified",
+        description="",
+        skills=[],
+        responsibilities=[],
+        source="Adzuna",
+        job_url="https://example.com/jobs/1",
+    )
+
+    source, repository, service = _create_enrichment_test_environment(
+        [incomplete_job]
+    )
+
+    existing_jobs = [existing_job]
+
+    result = service.discover_jobs(
+        ["DevOps Hyderabad"],
+        existing_jobs,
+    )
+
+    assert result["complete"] is True
+    assert len(result["new_jobs"]) == 0
+    assert len(existing_jobs) == 1
+
+    preserved = existing_jobs[0]
+
+    assert preserved.job_id == 5
+    assert preserved.data_quality_status == "COMPLETE"
+    assert preserved.description == (
+        "AWS, Docker and Kubernetes experience."
+    )
+    assert preserved.skills == ["AWS", "Docker", "Kubernetes"]
+    assert preserved.responsibilities == ["Deployment", "Monitoring"]
+    assert preserved.experience_min_years == 3
+    assert preserved.experience_max_years == 5
