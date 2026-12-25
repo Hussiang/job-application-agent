@@ -19,7 +19,7 @@ class Job:
     title: str
     company: str
     location: str
-    description: str
+    description: Optional[str]
 
     skills: List[str] = field(default_factory=list)
     responsibilities: List[str] = field(default_factory=list)
@@ -74,9 +74,7 @@ class Job:
             "title": self.title,
             "company": self.company,
             "location": self.location,
-            "description": self.description,
         }
-
         missing_fields = [
             field_name
             for field_name, value in required_fields.items()
@@ -110,7 +108,12 @@ class Job:
         self.title = self.title.strip()
         self.company = self.company.strip()
         self.location = self.location.strip()
-        self.description = self.description.strip()
+        if self.description is None:
+            self.description = ""
+        elif not isinstance(self.description, str):
+            raise ValueError("description must be a string or None")
+        else:
+            self.description = self.description.strip()
 
         self.skills = [
             skill.strip()
@@ -157,6 +160,19 @@ class Job:
                 "experience_max_years cannot be less than "
                 "experience_min_years"
             )
+    @property
+    def data_quality_status(self) -> str:
+        """
+        Determine whether the job has enough description data
+        to proceed with normal evaluation.
+        """
+        return "COMPLETE" if self.description else "INCOMPLETE"
+
+
+    @property
+    def is_complete(self) -> bool:
+        """Return whether the job has a non-empty description."""
+        return self.data_quality_status == "COMPLETE"
 
     def to_dict(self) -> dict:
         return {
@@ -196,7 +212,7 @@ class Job:
                 "location",
                 "Not specified",
             ),
-            description=data["description"],
+            description=data.get("description", ""),
             skills=data.get("skills", []),
             responsibilities=data.get("responsibilities", []),
             experience_required=data.get("experience_required"),

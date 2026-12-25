@@ -222,39 +222,79 @@ class AdzunaJobSource:
     def _normalize_jobs(self, results) -> list[Job]:
         jobs = []
 
+        def extract_text(value):
+            """Extract a usable text value from Adzuna fields."""
+            if isinstance(value, dict):
+                value = value.get("display_name")
+
+            if not isinstance(value, str):
+                return ""
+
+            return value.strip()
+
         for result in results:
             if not isinstance(result, dict):
                 continue
 
-            title = result.get("title") or "Untitled Job"
-            company_data = result.get("company", {})
-            company = (
-                company_data.get("display_name")
-                if isinstance(company_data, dict)
-                else str(company_data)
-            ) or "Unknown Company"
+            title = extract_text(result.get("title"))
 
-            location_data = result.get("location", {})
+            company = extract_text(result.get("company"))
+
+            # A job without a usable title or company has no reliable
+            # identity and must not enter the discovery pipeline.
+            if not title or not company:
+                continue
+
             location = (
-                location_data.get("display_name")
-                if isinstance(location_data, dict)
-                else str(location_data)
-            ) or "Not specified"
-
-            job = Job(
-                job_id=0,
-                title=title,
-                company=company,
-                location=location,
-                description=result.get("description") or "",
-                skills=[],
-                responsibilities=[],
-                experience_required=None,
-                certification_requirement=None,
-                posted_date=result.get("created"),
-                source="Adzuna",
-                job_url=result.get("redirect_url") or result.get("url"),
+                extract_text(result.get("location"))
+                or "Not specified"
             )
+
+            description = result.get("description")
+
+            # Missing descriptions are valid incomplete listings.
+            if description is None:
+                description = ""
+            elif not isinstance(description, str):
+                continue
+
+            description = description.strip()
+
+            posted_date = result.get("created")
+            if not isinstance(posted_date, str):
+                posted_date = None
+
+            redirect_url = result.get("redirect_url")
+            fallback_url = result.get("url")
+
+            job_url = (
+                redirect_url
+                if isinstance(redirect_url, str) and redirect_url.strip()
+                else fallback_url
+            )
+
+            if not isinstance(job_url, str):
+                job_url = None
+
+            try:
+                job = Job(
+                    job_id=0,
+                    title=title,
+                    company=company,
+                    location=location,
+                    description=description,
+                    skills=[],
+                    responsibilities=[],
+                    experience_required=None,
+                    certification_requirement=None,
+                    posted_date=posted_date,
+                    source="Adzuna",
+                    job_url=job_url,
+                )
+            except (TypeError, ValueError):
+                # One malformed record must not invalidate other records.
+                continue
+
             jobs.append(job)
 
         return jobs
